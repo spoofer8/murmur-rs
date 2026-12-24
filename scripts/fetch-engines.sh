@@ -22,7 +22,10 @@ mac)
 windows)
   get $TC/transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz tc.tgz d30604227513b5b6545544940806379b5d4e2349efd47265d4db6611cdab453f
   get $LL/llama-b12444-bin-win-vulkan-x64.zip ll.zip 86a9153509c26b999c61791b48058c9c69bbcf43f2ff66e9b10c64991c472f47
-  tar xzf "$tmp/tc.tgz" -C "$tmp"; mkdir "$tmp/ll"; unzip -q "$tmp/ll.zip" -d "$tmp/ll"
+  tar xzf "$tmp/tc.tgz" -C "$tmp"; mkdir "$tmp/ll"
+  # Git Bash has no unzip and its tar can't read zips, but the tar that comes with Windows and macOS can.
+  untar=/usr/bin/tar; [ "${OS:-}" != Windows_NT ] || untar=/c/Windows/System32/tar.exe
+  (cd "$tmp/ll" && "$untar" -xf ../ll.zip)
   cp "$tmp"/transcribe-native-*/*.dll "$out/transcribe/"
   (cd "$tmp/ll" && cp llama-server.exe llama-server-impl.dll llama.dll llama-common.dll mtmd.dll ggml.dll ggml-base.dll \
     ggml-vulkan.dll ggml-cpu-*.dll libomp.dll "$OLDPWD/$out/llama/")
