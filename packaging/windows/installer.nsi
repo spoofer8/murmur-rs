@@ -18,7 +18,8 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "English"
 
 !macro CloseMurmur
-  nsExec::Exec 'taskkill /F /T /IM murmur-rs.exe'
+  ; Not /T: an update's installer was started by Murmur, so that would end this as well.
+  nsExec::Exec 'taskkill /F /IM murmur-rs.exe'
   Sleep 1000
 !macroend
 
@@ -53,6 +54,10 @@ Section
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+
+  ; An update installs without a window and brings Murmur back itself.
+  IfSilent 0 +2
+    Exec '"$INSTDIR\murmur-rs.exe"'
 SectionEnd
 
 ; Your recordings, notes, models and settings stay.

@@ -13,6 +13,7 @@ mod platform;
 mod prefs;
 mod prompts;
 mod ui;
+mod updates;
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -53,7 +54,10 @@ fn main() {
         log::set_max_level(log::LevelFilter::Info);
     }
     let copied = prefs::on_first_run(data::import_original);
-    log::info!("Murmur RS {} started; {copied} files brought over", env!("CARGO_PKG_VERSION"));
+    log::info!("Murmur RS {} started; {copied} files brought over", updates::VERSION);
+    if updates::install_waiting() {
+        return;
+    }
     use platform::Permission::*;
     let allowed: Vec<_> = [Microphone, Accessibility, SystemAudio].into_iter().filter(|p| platform::permitted(*p)).collect();
     log::info!("allowed: {allowed:?}; Deepgram key: {}", platform::secret("Deepgram").is_some());
@@ -62,6 +66,7 @@ fn main() {
         hotkeys::install(dictation::run_action);
         meetings::detect::watch();
         engine::make_room_for_games();
+        updates::watch();
         platform::on_reopen(|| ui::open(""));
         if !prefs::get().onboarded || prefs::is_preview() {
             ui::open("");

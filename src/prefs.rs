@@ -13,6 +13,7 @@ pub struct Prefs {
     pub theme: String, // system | light | dark
     /// Show the recorder while dictating.
     pub show_recorder: bool,
+    pub small_recorder: bool,
     /// How the recorder draws your voice, and its colours: ids from `ui/visualizer.rs`.
     pub visualizer: String,
     pub visualizer_colour: String,
@@ -37,6 +38,7 @@ pub struct Prefs {
     pub playback_while_recording: String, // keep | lower | mute
     pub microphone: String,               // "" = system default
     pub launch_at_login: bool,
+    pub auto_update: bool,
     /// Free idle local models after this long; 0 keeps them loaded.
     pub unload_after_seconds: u32,
     /// Windows: unload models while a full-screen game is in front.
@@ -93,8 +95,9 @@ impl Default for Prefs {
             active_mode_key: "default".into(),
             theme: "system".into(),
             show_recorder: true,
+            small_recorder: false,
             visualizer: "aurora".into(),
-            visualizer_colour: "lagoon".into(),
+            visualizer_colour: "mono".into(),
             live_text: true,
             push_to_talk: key("RightCmd", "RightCtrl"),
             shortcut_toggle: key("Alt+Space", "Ctrl+Shift+Space"),
@@ -114,6 +117,7 @@ impl Default for Prefs {
             playback_while_recording: "lower".into(),
             microphone: String::new(),
             launch_at_login: false,
+            auto_update: true,
             unload_after_seconds: 300,
             game_mode: true,
             meetings: MeetingPrefs::default(),

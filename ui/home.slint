@@ -1,144 +1,170 @@
 import { Theme } from "theme.slint";
-import { Api, Day, Entry } from "api.slint";
-import { Btn, Link, Heading, Hint, Pick, Column, Rise, Card, Visual } from "kit.slint";
-import { Icon, Icons } from "icons.slint";
+import { Api, Day } from "api.slint";
+import { Link, Heading, Pick, Column, Rise, Group, Glass, Visual } from "kit.slint";
 
-component Tile inherits Card {
-    in property <string> icon;
+component Key inherits Rectangle {
+    in property <string> text;
+    width: label.preferred-width + 14px;
+    height: 22px;
+    border-radius: 6px;
+    background: Theme.control;
+    label := Text { text: root.text; color: Theme.ink; font-size: 12px; font-weight: 500; }
+}
+
+// Your recorder on its own glass, the way it looks when it floats over other apps.
+export component Stage inherits Rectangle {
+    in property <bool> there;
+    property <bool> round: Api.get("/visualizer", Api.rev) == "orb";
+    property <string> key: Api.get("/pushToTalk", Api.rev);
+    height: pill.height + 30px;
+    pill := Glass {
+        pane: "stage";
+        there: root.there;
+        y: 12px;
+        width: min(root.width - 48px, 372px);
+        height: root.round ? 156px : 126px;
+        border-radius: 34px;
+        if root.there: Visual { y: 8px; width: root.round ? 104px : parent.width - 28px; height: root.round ? 104px : 76px; }
+        if root.there && root.key != "": HorizontalLayout {
+            y: parent.height - 37px;
+            height: 22px;
+            alignment: center;
+            spacing: 7px;
+            Text { text: "Hold"; color: Theme.soft; font-size: 13px; vertical-alignment: center; }
+            Key { text: Api.pretty(root.key); }
+            Text { text: "in any app and speak"; color: Theme.soft; font-size: 13px; vertical-alignment: center; }
+        }
+        if root.there && root.key == "": Text { y: parent.height - 35px; text: "Set a shortcut in Settings to start dictating."; color: Theme.soft; font-size: 13px; }
+    }
+}
+
+component Number inherits VerticalLayout {
     in property <string> value;
     in property <string> label;
     horizontal-stretch: 1;
-    min-width: 96px;
+    min-width: 90px;
+    spacing: 1px;
     accessible-role: text;
     accessible-label: root.value + " " + root.label;
-    VerticalLayout {
-        padding: 16px;
-        spacing: 4px;
-        HorizontalLayout { alignment: start; Icon { commands: root.icon; size: 17px; colour: Theme.b; } }
-        Rectangle { height: 6px; }
-        Text { text: root.value; color: Theme.ink; font-size: 22px; font-weight: 700; overflow: elide; }
-        Text { text: root.label; color: Theme.soft; font-size: 12px; overflow: elide; }
-    }
+    Text { text: root.value; color: Theme.ink; font-size: 24px; font-weight: 600; letter-spacing: -0.3px; overflow: elide; }
+    Text { text: root.label; color: Theme.soft; font-size: 12px; overflow: elide; }
 }
 
-// Words a day over the last two weeks. Bars grow from the line when the page opens.
-component Activity inherits Card {
-    property <int> over: -1;
-    property <float> grown: 0;
-    animate grown { duration: Theme.still ? 0ms : 700ms; delay: Theme.still ? 0ms : 200ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-    init => { root.grown = 1; }
-    height: 196px;
-    VerticalLayout {
-        padding: 18px;
-        spacing: 12px;
-        HorizontalLayout {
-            Heading { text: "Last 14 days"; horizontal-stretch: 1; }
-            Text {
-                text: root.over < 0 ? "" : Api.days[root.over].name + ": " + Api.days[root.over].words + (Api.days[root.over].words == 1 ? " word" : " words");
-                color: Theme.soft; font-size: 12px; vertical-alignment: center;
-            }
-        }
-        plot := Rectangle {
-            vertical-stretch: 1;
-            property <length> step: self.width / max(1, Api.days.length);
-            Rectangle { y: parent.height - 21px; height: 1px; background: Theme.line; }
-            for d[i] in Api.days: Rectangle {
-                x: i * plot.step;
-                width: plot.step;
-                accessible-role: text;
-                accessible-label: d.name + ", " + d.words + " words";
-                touch := TouchArea { changed has-hover => { if self.has-hover { root.over = i; } else if root.over == i { root.over = -1; } } }
-                Rectangle {
-                    width: min(22px, parent.width - 6px);
-                    height: max(d.words > 0 ? 4px : 0px, (parent.height - 24px) * d.share * root.grown);
-                    y: parent.height - 21px - self.height;
-                    border-top-left-radius: 4px;
-                    border-top-right-radius: 4px;
-                    background: Theme.b;
-                    opacity: root.over == i ? 1 : root.over >= 0 ? 0.4 : 0.85;
-                    animate opacity { duration: Theme.quick; }
-                }
-                Text { y: parent.height - 14px; text: d.name.is-empty ? "" : d.today ? "Now" : Math.mod(Api.days.length - 1 - i, 2) == 0 ? d.name : ""; color: Theme.soft; font-size: 10px; }
-            }
-        }
+// Words a day over the last two weeks. The line draws itself when the page opens. Its dot sits on today, and glides to
+// the day you point at.
+component Activity inherits Rectangle {
+    property <length> edge: 5px; // room for the dot at the ends
+    property <length> tall: 92px;
+    property <length> step: (self.width - 2 * root.edge) / max(1, Api.days.length - 1);
+    property <int> over: touch.has-hover ? clamp(Math.round((touch.mouse-x - root.edge) / root.step), 0, Api.days.length - 1) : Api.days.length - 1;
+    property <Day> day: Api.days[root.over];
+    property <float> drawn: 0;
+    animate drawn { duration: Theme.still ? 0ms : 700ms; easing: cubic-bezier(0.65, 0, 0.35, 1); }
+    init => { root.drawn = 1; }
+    height: root.tall + 20px;
+    for d[i] in Api.days: Rectangle {
+        x: root.edge + i * root.step - self.width / 2;
+        width: root.step;
+        accessible-role: text;
+        accessible-label: d.name + ", " + d.words;
     }
+    Rectangle { y: root.tall - root.edge; height: 1px; background: Theme.line; }
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width * root.drawn;
+        height: root.tall;
+        clip: true;
+        Image { x: 0px; width: root.width; height: root.tall; image-fit: fill; source: Api.curve(Api.days, root.width / 1px, root.tall / 1px, root.edge / 1px, Theme.ink); }
+    }
+    dot := Rectangle {
+        x: root.edge + root.over * root.step - self.width / 2;
+        y: root.edge + (root.tall - 2 * root.edge) * (1 - root.day.share) - self.height / 2;
+        width: 11px;
+        height: 11px;
+        border-radius: 5.5px;
+        background: Theme.ink.with-alpha(1);
+        border-width: 2px;
+        border-color: Theme.paper;
+        opacity: root.drawn == 1 ? 1 : 0;
+        animate x, y { duration: Theme.move; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        animate opacity { duration: Theme.quick; }
+    }
+    if touch.has-hover: Rectangle { x: dot.x + 5px; y: dot.y + 11px; width: 1px; height: max(0px, root.tall - root.edge - self.y); background: Theme.soft; opacity: 0.5; }
+    if !touch.has-hover: Text { x: 0px; y: root.height - 14px; text: Api.days[0].name; color: Theme.soft; font-size: 11px; }
+    if !touch.has-hover: Text { x: root.width - self.width; y: root.height - 14px; text: "Today"; color: Theme.soft; font-size: 11px; }
+    if touch.has-hover: Text {
+        x: clamp(dot.x + 5.5px - self.width / 2, 0px, root.width - self.width);
+        y: root.height - 14px;
+        text: (root.day.today ? "Today" : root.day.name) + "  ·  " + root.day.words;
+        color: Theme.ink;
+        font-size: 11px;
+        font-weight: 500;
+    }
+    touch := TouchArea { }
 }
 
 export component HomePage inherits Column {
-    property <string> key: Api.get("/pushToTalk", Api.rev);
-    VerticalLayout {
-        padding-top: 14px;
-        spacing: 14px;
-        Rise {
-            Card {
-                height: 226px;
-                clip: true;
-                Image { width: 100%; height: 100%; image-fit: fill; source: Api.glow("home", parent.width / 1px, parent.height / 1px, Theme.dark, Theme.b); }
-                Visual { y: 22px; width: min(parent.width - 40px, 360px); height: 96px; }
-                VerticalLayout {
-                    y: 134px;
-                    height: 74px;
-                    alignment: center;
-                    spacing: 6px;
-                    Text { text: "Speak instead of typing."; color: Theme.ink; font-size: 22px; font-weight: 700; horizontal-alignment: center; }
-                    Text { text: root.key == "" ? "Set a shortcut in Settings to start dictating." : "Hold " + Api.pretty(root.key) + " in any app, talk, and let go."; color: Theme.soft; font-size: 13px; horizontal-alignment: center; }
+    above: 0px;
+    Rise {
+        Group {
+            VerticalLayout {
+                padding: 14px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 14px;
+                HorizontalLayout {
+                    Heading { text: "Your dictation"; horizontal-stretch: 1; vertical-alignment: center; }
+                    Pick {
+                        name: "Time range";
+                        value: Api.range;
+                        options: [{ id: "today", label: "Today" }, { id: "week", label: "This week" }, { id: "month", label: "This month" }, { id: "year", label: "This year" }, { id: "all", label: "All time" }];
+                        picked(id) => { Api.set-range(id); }
+                    }
                 }
-            }
-        }
-        Rise {
-            order: 1;
-            HorizontalLayout {
-                Heading { text: "Your dictation"; horizontal-stretch: 1; vertical-alignment: center; }
-                Pick {
-                    min-width: 130px;
-                    name: "Time range";
-                    value: Api.range;
-                    options: [{ id: "today", label: "Today" }, { id: "week", label: "This week" }, { id: "month", label: "This month" }, { id: "year", label: "This year" }, { id: "all", label: "All time" }];
-                    picked(id) => { Api.set-range(id); }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Number { value: Api.stats.words; label: "words"; }
+                    Number { value: Api.stats.speed; label: "words a minute"; }
+                    Number { value: Api.stats.saved; label: "saved"; }
+                    Number { value: Api.stats.apps; label: Api.stats.apps == "1" ? "app" : "apps"; }
                 }
+                Activity { }
             }
         }
-        Rise {
-            order: 2;
-            HorizontalLayout {
-                spacing: 12px;
-                Tile { icon: Icons.type; value: Api.stats.words; label: "Words"; }
-                Tile { icon: Icons.gauge; value: Api.stats.speed; label: "Words a minute"; }
-                Tile { icon: Icons.timer; value: Api.stats.saved; label: "Saved"; }
-                Tile { icon: Icons.sparkles; value: Api.stats.apps; label: "Apps"; }
-            }
-        }
-        Rise { order: 3; Activity { } }
-        if Api.recent.length > 0: Rise {
-            order: 4;
-            Card {
-                VerticalLayout {
-                    padding: 8px;
+    }
+    if Api.recent.length > 0: Rise {
+        order: 1;
+        VerticalLayout {
+            padding-top: 14px;
+            Group { VerticalLayout {
+                padding: 4px;
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-top: 9px;
+                    padding-bottom: 7px;
+                    Heading { text: "Recent"; horizontal-stretch: 1; vertical-alignment: center; }
+                    Link { text: "See all"; clicked => { Api.open-page("history"); } }
+                }
+                for e in Api.recent: Rectangle {
+                    height: 34px;
+                    border-radius: 9px;
+                    background: touch.has-hover ? Theme.hover : transparent;
+                    animate background { duration: Theme.quick; }
+                    accessible-role: button;
+                    accessible-label: e.line;
+                    accessible-action-default => { Api.open-page("history"); }
+                    touch := TouchArea { clicked => { Api.open-page("history"); } }
                     HorizontalLayout {
-                        padding: 10px;
-                        Heading { text: "Recent"; horizontal-stretch: 1; }
-                        Link { text: "See all"; clicked => { Api.open-page("history"); } }
-                    }
-                    for e in Api.recent: Rectangle {
-                        height: 40px;
-                        border-radius: 10px;
-                        background: touch.has-hover ? Theme.wash : transparent;
-                        animate background { duration: Theme.quick; }
-                        accessible-role: button;
-                        accessible-label: e.line;
-                        accessible-action-default => { Api.open-page("history"); }
-                        touch := TouchArea { mouse-cursor: pointer; clicked => { Api.open-page("history"); } }
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 14px;
-                            Text { width: 40px; text: e.time; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
-                            Text { horizontal-stretch: 1; text: e.line; color: e.empty ? Theme.soft : Theme.ink; font-size: 13px; overflow: elide; vertical-alignment: center; }
-                            Text { text: e.app; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
-                        }
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 16px;
+                        Text { width: 38px; text: e.time; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
+                        Text { horizontal-stretch: 1; text: e.line; color: e.empty ? Theme.soft : Theme.ink; font-size: 13px; overflow: elide; vertical-alignment: center; }
+                        Text { text: e.app; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
                     }
                 }
-            }
+            } }
         }
     }
 }

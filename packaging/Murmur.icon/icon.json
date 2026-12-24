@@ -1,0 +1,10 @@
+{
+  "fill" : { "linear-gradient" : [ "extended-gray:0.24000,1.00000", "extended-gray:0.05000,1.00000" ] },
+  "groups" : [
+    { "layers" : [ { "image-name" : "voice.svg", "name" : "voice", "glass" : true } ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.6 }, "specular" : true, "translucency" : { "enabled" : true, "value" : 0.35 } },
+    { "layers" : [ { "image-name" : "echo.svg", "name" : "echo", "glass" : true, "opacity" : 0.62 } ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 }, "specular" : true, "translucency" : { "enabled" : true, "value" : 0.6 } }
+  ],
+  "supported-platforms" : { "squares" : [ "macOS" ] }
+}

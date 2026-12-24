@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 
 const TALLER_FOR_WORDS: f32 = 40.0;
 const WIDE_FOR_WORDS: f32 = 420.0;
-/// How round the glass is. Windows rounds these windows itself, by 8.
-fn corner((width, height): (f32, f32)) -> f32 {
-    let round = if width < height * 1.2 { height } else { 28.0 };
+const ROUND: f32 = 28.0;
+/// How round the glass is, at most `round` unless it's a circle. Windows rounds these windows itself, by 8.
+fn corner((width, height): (f32, f32), round: f32) -> f32 {
+    let round = if width < height * 1.2 { height } else { round };
     if cfg!(windows) { 8.0 } else { (height / 2.0).min(round) }
 }
 
@@ -28,11 +29,12 @@ struct Glide {
     to: (f32, f32),
     above_bottom: f64,
     clicks: bool,
+    round: f32,
 }
 
 impl Glide {
     fn new(size: (f32, f32), above_bottom: f64, clicks: bool) -> Self {
-        Self { here: 0.0, open: false, size, to: size, above_bottom, clicks }
+        Self { here: 0.0, open: false, size, to: size, above_bottom, clicks, round: ROUND }
     }
 
     /// Moves on by `dt` seconds. False once it's gone.
@@ -61,7 +63,7 @@ impl Glide {
                 w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
             }
             if let Some(v) = native(w) {
-                platform::shape_window(v, corner(size) as f64, here as f64);
+                platform::shape_window(v, corner(size, self.round) as f64, here as f64);
             }
         });
     }
@@ -148,7 +150,7 @@ impl Floating {
                 self.recorder.set_picture(c.image());
             }
             let there = glide(&mut self.recorder_glide, self.recorder.window(), dt, still);
-            self.recorder.set_corner(corner(self.recorder_glide.size));
+            self.recorder.set_corner(corner(self.recorder_glide.size, self.recorder_glide.round));
             if !there {
                 self.canvas = None;
             }
@@ -200,7 +202,6 @@ pub fn show_recorder(a: &mut App, thinking: bool) {
     let f = &mut a.floating;
     let fresh = !f.recorder.window().is_visible() || !f.recorder_glide.open;
     f.recorder.global::<super::Theme>().set_choice(theme());
-    super::dress(&f.recorder.global::<super::Theme>());
     f.thinking = thinking;
     f.colours = visualizer::colours(&p.visualizer_colour, f.recorder.global::<super::Theme>().get_dark());
     if fresh || !thinking {
@@ -208,7 +209,11 @@ pub fn show_recorder(a: &mut App, thinking: bool) {
     }
     if fresh {
         f.voice = Voice::default();
-        let size = visualizer::size(&p.visualizer);
+        let scale = if p.small_recorder { visualizer::SMALL } else { 1.0 };
+        let (width, height) = visualizer::size(&p.visualizer);
+        let size = ((width * scale).round(), (height * scale).round());
+        f.recorder.set_scale(scale);
+        f.recorder_glide.round = ROUND * scale;
         f.canvas = Some((Canvas::new(size, f.recorder.window().scale_factor()), p.visualizer));
         f.recorder.set_picture_width(size.0);
         f.recorder.set_picture_height(size.1);
@@ -229,15 +234,15 @@ pub fn hide_recorder(a: &mut App) {
 pub fn show_words(a: &mut App, text: &str) {
     let f = &mut a.floating;
     if !text.is_empty() && f.recorder_glide.open && !f.thinking {
-        f.recorder_glide.to = (WIDE_FOR_WORDS, f.recorder.get_picture_height() + TALLER_FOR_WORDS);
+        let scale = f.recorder.get_scale();
+        f.recorder_glide.to = (WIDE_FOR_WORDS * scale, f.recorder.get_picture_height() + TALLER_FOR_WORDS * scale);
         f.recorder.set_live(text.into());
     }
 }
 
 pub fn show_toast(a: &mut App) {
-    a.floating.toast.set_corner(corner(TOAST));
+    a.floating.toast.set_corner(corner(TOAST, ROUND));
     a.floating.toast.global::<super::Theme>().set_choice(theme());
-    super::dress(&a.floating.toast.global::<super::Theme>());
     keep_keyboard(a, |a| a.floating.toast_glide.appear(a.floating.toast.window(), a.floating.still));
     run(a);
 }

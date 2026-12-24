@@ -8,7 +8,7 @@ use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, sel};
 use objc2_app_kit::{NSApplicationActivationPolicy, NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSRunningApplication, NSWorkspace};
-use objc2_foundation::{NSArray, NSData, NSString};
+use objc2_foundation::{NSArray, NSData, NSPoint, NSRect, NSSize, NSString};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
@@ -376,6 +376,73 @@ pub fn visible_apps() -> Vec<App> {
 /// Opens a web page, a file or a folder with the app the system would use.
 pub fn open(target: &str) {
     let _ = std::process::Command::new("/usr/bin/open").arg(target).spawn();
+}
+
+// MARK: updates
+
+/// Only an app signed by the maker of this one may replace it. macOS ties your permissions to the same two facts.
+const MAKER: &str = "=identifier \"dev.umair.murmur-rs\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
+    and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"37A9CY6R6P\"";
+const APP: &str = "Murmur RS.app";
+
+fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
+    let out = std::process::Command::new(program).args(args).output().map_err(|e| e.to_string())?;
+    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+}
+
+fn signed_by_us(app: &std::path::Path) -> Result<(), String> {
+    run("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), "-R".as_ref(), MAKER.as_ref(), app.as_ref()])
+}
+
+fn bundle() -> Option<std::path::PathBuf> {
+    let app = std::env::current_exe().ok()?.ancestors().nth(3)?.to_path_buf();
+    app.extension().is_some_and(|e| e == "app").then_some(app)
+}
+
+pub fn can_update() -> Result<(), String> {
+    let app = bundle().filter(|a| signed_by_us(a).is_ok()).ok_or("This copy was built from source, so it doesn't update itself.")?;
+    // Opened from the disk image, or from Downloads, which macOS runs from a hidden read-only place.
+    if app.starts_with("/Volumes") || app.components().any(|c| c.as_os_str() == "AppTranslocation") {
+        return Err("Drag Murmur RS to your Applications folder so it can update itself.".into());
+    }
+    Ok(())
+}
+
+/// Takes the app out of the downloaded disk image and checks who made it.
+pub fn unpack_update(dir: &std::path::Path) -> Result<(), String> {
+    let (disk, app) = (dir.join("disk"), dir.join(APP));
+    std::fs::create_dir_all(&disk).map_err(|e| e.to_string())?;
+    let image = dir.join(crate::updates::FILE);
+    let open = ["attach".as_ref(), "-quiet".as_ref(), "-nobrowse".as_ref(), "-readonly".as_ref(), "-mountpoint".as_ref(), disk.as_os_str(), image.as_os_str()];
+    run("/usr/bin/hdiutil", &open).map_err(|e| format!("Couldn't open the update: {e}"))?;
+    let copied = run("/usr/bin/ditto", &[disk.join(APP).as_ref(), app.as_ref()]);
+    let _ = run("/usr/bin/hdiutil", &["detach".as_ref(), "-quiet".as_ref(), "-force".as_ref(), disk.as_ref()]);
+    copied.map_err(|e| format!("Couldn't unpack the update: {e}"))?;
+    let _ = std::fs::remove_file(image);
+    signed_by_us(&app).map_err(|e| format!("The update isn't signed by Murmur's maker, so it wasn't installed. {e}"))
+}
+
+/// Swaps the new app in and opens it once this one has quit. The old one stays in `dir` until then.
+/// shortcut: both are moved, not copied, so it needs your home and Applications folders on one disk.
+pub fn install_update(dir: &std::path::Path) -> Result<(), String> {
+    let (new, old) = (dir.join(APP), dir.join("old.app"));
+    let here = bundle().ok_or("Murmur isn't running as an app.")?;
+    signed_by_us(&new)?;
+    std::fs::rename(&here, &old).map_err(|e| format!("Couldn't replace Murmur in {}: {e}", here.display()))?;
+    if let Err(e) = std::fs::rename(&new, &here) {
+        let _ = std::fs::rename(&old, &here);
+        return Err(format!("Couldn't put the new version in place: {e}"));
+    }
+    let wait = r#"while kill -0 "$0" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open "$1""#;
+    let opened = std::process::Command::new("/bin/sh").args(["-c", wait, &std::process::id().to_string()]).arg(&here).spawn();
+    opened.map(drop).map_err(|e| format!("The new version is in place. Open Murmur again to use it. {e}"))
+}
+
+pub fn clear_update(dir: &std::path::Path) {
+    if dir.join("disk").exists() {
+        let _ = run("/usr/bin/hdiutil", &["detach".as_ref(), "-quiet".as_ref(), "-force".as_ref(), dir.join("disk").as_ref()]);
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// The system's file chooser. Waits for an answer, so never call it on the main thread.
@@ -809,40 +876,118 @@ pub fn shape_window(view: *mut c_void, radius: f64, alpha: f64) {
     }
 }
 
-/// The system's glass behind a window's see-through pixels, made the first time: Liquid Glass for the floating
-/// ones (macOS 26 and later), the calmer blurred material for a whole window.
+/// What's behind a window's see-through pixels, made the first time. The floating ones get Liquid Glass (macOS 26 and
+/// later). A whole window gets a wash of the system's window colour, which follows the theme by itself, over the blur
+/// that `main_window` asks for: clear Liquid Glass that size doesn't blur, so you'd read the window behind through it.
 unsafe fn glass_behind(view: &AnyObject, liquid: bool) -> Option<Retained<AnyObject>> {
     unsafe {
-        let frame_view: Option<Retained<AnyObject>> = msg_send![view, superview];
         let window: Option<Retained<AnyObject>> = msg_send![view, window];
-        let (frame_view, window) = (frame_view?, window?);
-        let id = NSString::from_str("murmur-glass");
-        let all: Retained<AnyObject> = msg_send![&*frame_view, subviews];
-        let count: usize = msg_send![&*all, count];
-        for i in 0..count {
-            let v: Retained<AnyObject> = msg_send![&*all, objectAtIndex: i];
-            let name: Option<Retained<NSString>> = msg_send![&*v, identifier];
-            if name.is_some_and(|n| n.isEqualToString(&id)) {
-                return Some(v);
-            }
+        let window = window?;
+        if let Some(there) = beside(view, "glass") {
+            return Some(there);
         }
-        let clear: Retained<AnyObject> = msg_send![AnyClass::get(c"NSColor")?, clearColor];
+        let colours = AnyClass::get(c"NSColor")?;
+        // Not quite clear for the main window, or the system blurs a square and leaves corners sticking out.
+        let clear: Retained<AnyObject> = msg_send![colours, colorWithWhite: 1.0f64, alpha: if liquid { 0.0f64 } else { 0.001 }];
         let _: () = msg_send![&*window, setOpaque: false];
         let _: () = msg_send![&*window, setBackgroundColor: &*clear];
-        let bounds: objc2_foundation::NSRect = msg_send![view, frame];
-        let modern = if liquid { AnyClass::get(c"NSGlassEffectView") } else { None };
-        let glass: *mut AnyObject = msg_send![modern.or(AnyClass::get(c"NSVisualEffectView"))?, alloc];
-        let glass: *mut AnyObject = msg_send![glass, initWithFrame: bounds];
-        let glass = Retained::from_raw(glass)?;
-        if modern.is_none() {
-            let _: () = msg_send![&*glass, setMaterial: if liquid { 13isize } else { 21 }]; // HUD, or under-window
+        let modern = AnyClass::get(c"NSGlassEffectView").filter(|_| liquid);
+        let class = if liquid { modern.or(AnyClass::get(c"NSVisualEffectView"))? } else { AnyClass::get(c"NSBox")? };
+        let glass = put_behind(view, class, "glass", msg_send![view, frame])?;
+        if modern.is_some() {
+            let _: () = msg_send![&*glass, setStyle: CLEAR];
+        } else if liquid {
+            let _: () = msg_send![&*glass, setMaterial: 13isize]; // HUD
             let _: () = msg_send![&*glass, setBlendingMode: 0isize]; // what's behind the window
             let _: () = msg_send![&*glass, setState: 1isize]; // also while another app is in front
+        } else {
+            let colour: Retained<AnyObject> = msg_send![colours, windowBackgroundColor];
+            let _: () = msg_send![&*glass, setBoxType: 4isize]; // plain
+            let _: () = msg_send![&*glass, setBorderWidth: 0.0f64];
+            let _: () = msg_send![&*glass, setFillColor: &*colour];
         }
-        let _: () = msg_send![&*glass, setIdentifier: &*id];
         let _: () = msg_send![&*glass, setAutoresizingMask: 18usize]; // grows with the window
-        let _: () = msg_send![&*frame_view, addSubview: &*glass, positioned: -1isize, relativeTo: view];
         Some(glass)
+    }
+}
+
+/// How much of what's behind the main window its wash covers.
+const WASH: f64 = 0.25;
+/// The clear style of `NSGlassEffectView`; 0 is the regular, cloudier one.
+const CLEAR: isize = 1;
+
+/// One of our own views behind `view`, by name.
+unsafe fn beside(view: &AnyObject, name: &str) -> Option<Retained<AnyObject>> {
+    unsafe {
+        let frame_view: Option<Retained<AnyObject>> = msg_send![view, superview];
+        let all: Retained<AnyObject> = msg_send![&*frame_view?, subviews];
+        let (count, wanted): (usize, _) = (msg_send![&*all, count], NSString::from_str(&format!("murmur-{name}")));
+        (0..count).map(|i| -> Retained<AnyObject> { msg_send![&*all, objectAtIndex: i] }).find(|v| {
+            let id: Option<Retained<NSString>> = msg_send![&**v, identifier];
+            id.is_some_and(|id| id.isEqualToString(&wanted))
+        })
+    }
+}
+
+/// Adds a view just behind `view`, in front of any that are there already.
+unsafe fn put_behind(view: &AnyObject, class: &AnyClass, name: &str, frame: NSRect) -> Option<Retained<AnyObject>> {
+    unsafe {
+        let frame_view: Option<Retained<AnyObject>> = msg_send![view, superview];
+        let new: *mut AnyObject = msg_send![class, alloc];
+        let new: *mut AnyObject = msg_send![new, initWithFrame: frame];
+        let new = Retained::from_raw(new)?;
+        let _: () = msg_send![&*new, setIdentifier: &*NSString::from_str(&format!("murmur-{name}"))];
+        let _: () = msg_send![&*frame_view?, addSubview: &*new, positioned: -1isize, relativeTo: view];
+        Some(new)
+    }
+}
+
+pub fn has_glass() -> bool {
+    AnyClass::get(c"NSGlassEffectView").is_some()
+}
+
+/// Puts a pane of Liquid Glass behind part of the main window: x, y, width and height from the top left. It fades in,
+/// changes shape smoothly, and fades out when it has no width.
+pub fn glass_pane(view: *mut c_void, name: &str, [x, y, width, height]: [f64; 4], radius: f64) {
+    unsafe {
+        let view = &*(view as *const AnyObject);
+        let Some(class) = AnyClass::get(c"NSGlassEffectView") else { return };
+        glass_behind(view, false); // first, or it would end up in front of the panes
+        let frame_view: Option<Retained<AnyObject>> = msg_send![view, superview];
+        let Some(frame_view) = frame_view else { return };
+        let there = beside(view, name);
+        let seen = there.as_ref().is_some_and(|p| -> bool { let a: f64 = msg_send![&**p, alphaValue]; a > 0.0 });
+        let still = reduce_motion();
+        let fade = |pane: &AnyObject, to: f64| {
+            let moving: Retained<AnyObject> = msg_send![pane, animator];
+            let _: () = msg_send![if still { pane } else { &*moving }, setAlphaValue: to];
+        };
+        if width <= 0.0 {
+            if let Some(pane) = there.filter(|_| seen) {
+                fade(&pane, 0.0);
+            }
+            return;
+        }
+        let frame = NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
+        let frame: NSRect = msg_send![view, convertRect: frame, toView: &*frame_view];
+        let Some(pane) = there.or_else(|| put_behind(view, class, name, frame)) else { return };
+        let _: () = msg_send![&*pane, setStyle: CLEAR];
+        let _: () = msg_send![&*pane, setCornerRadius: radius];
+        // The sidebar grows with the window, the tools stay at its right edge, and all of them at its top.
+        let sticks: usize = match name { "side" => 16 | 4, "tools" | "search" => 8 | 1, "stage" => 8 | 1 | 4, _ => 8 | 4 };
+        let _: () = msg_send![&*pane, setAutoresizingMask: sticks];
+        let was: NSRect = msg_send![&*pane, frame];
+        let resized = was.size.width != frame.size.width && was.size.height == frame.size.height;
+        if seen && resized && !still && (name == "tools" || name == "back") {
+            let target: Retained<AnyObject> = msg_send![&*pane, animator];
+            let _: () = msg_send![&*target, setFrame: frame];
+        } else {
+            let _: () = msg_send![&*pane, setFrame: frame];
+        }
+        if !seen {
+            let _: () = msg_send![&*pane, setAlphaValue: 0.0f64];
+            fade(&pane, 1.0);
+        }
     }
 }
 
@@ -855,11 +1000,23 @@ pub fn reduce_motion() -> bool {
     }
 }
 
+/// The system's Reduce Transparency setting.
+fn reduce_transparency() -> bool {
+    let Some(class) = AnyClass::get(c"NSWorkspace") else { return false };
+    unsafe {
+        let all: Retained<AnyObject> = msg_send![class, sharedWorkspace];
+        msg_send![&*all, accessibilityDisplayShouldReduceTransparency]
+    }
+}
+
 /// The main window: glass all over, with an empty toolbar so the system makes room around its three buttons.
 pub fn glass_window(view: *mut c_void) {
     unsafe {
         let view = &*(view as *const AnyObject);
-        glass_behind(view, false);
+        if let Some(wash) = glass_behind(view, false) {
+            // The blur doesn't follow Reduce Transparency the way Liquid Glass does.
+            let _: () = msg_send![&*wash, setAlphaValue: if reduce_transparency() { 1.0 } else { WASH }];
+        }
         let window: Option<Retained<AnyObject>> = msg_send![view, window];
         let Some(window) = window else { return };
         let bar: Option<Retained<AnyObject>> = msg_send![&*window, toolbar];

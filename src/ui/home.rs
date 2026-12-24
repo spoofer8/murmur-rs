@@ -37,38 +37,24 @@ fn colour(c: [f32; 3]) -> slint::Color {
     slint::Color::from_rgb_f32(c[0], c[1], c[2])
 }
 
-/// Gives a window your colours.
-pub fn dress(t: &Theme) {
-    let [a, b, c] = visualizer::colours(&crate::prefs::get().visualizer_colour, t.get_dark());
-    t.set_a(colour(a));
-    t.set_b(colour(b));
-    t.set_c(colour(c));
-    // Whichever reads better on the accent.
-    let bright = 0.2126 * b[0].powf(2.2) + 0.7152 * b[1].powf(2.2) + 0.0722 * b[2].powf(2.2);
-    t.set_on_accent(if bright > 0.18 { slint::Color::from_rgb_u8(11, 15, 18) } else { slint::Color::from_rgb_u8(255, 255, 255) });
-    t.set_still(crate::platform::reduce_motion());
-}
-
-pub fn connect(api: &Api, theme: slint::Weak<super::MainWindow>) {
+pub fn connect(api: &Api, window: slint::Weak<super::MainWindow>) {
     api.set_looks(ModelRc::new(VecModel::from_iter(STYLES.iter().map(|s| Choice { id: s.0.into(), label: s.1.into() }))));
     let swatch = |c: &(&str, &str, [u32; 3])| {
         let [a, b, d] = visualizer::colours(c.0, true).map(colour);
         Swatch { id: c.0.into(), label: c.1.into(), a, b, c: d }
     };
     api.set_colours(ModelRc::new(VecModel::from_iter(COLOURS.iter().map(swatch))));
-    api.on_glow(|place, width, height, dark, _| {
-        let [a, b, c] = visualizer::colours(&crate::prefs::get().visualizer_colour, true);
-        let size = (width.clamp(1.0, 4000.0), height.clamp(1.0, 4000.0));
-        if place == "home" {
-            return visualizer::glow(size, [0.0; 4], &[(0.5, 0.36, 210.0, b, 0.3), (0.32, 0.5, 260.0, a, 0.12), (0.7, 0.5, 260.0, c, 0.16)]);
-        }
-        let ground = if dark { [0.07, 0.077, 0.095, 0.74] } else { [0.955, 0.962, 0.975, 0.7] };
-        let s = if dark { 0.2 } else { 0.24 };
-        visualizer::glow(size, ground, &[(0.0, 1.0, 620.0, a, s), (1.0, 0.0, 680.0, c, s * 1.1), (0.75, 1.1, 420.0, b, s * 0.5)])
+    let from = window.clone();
+    api.on_curve(move |days, width, height, edge, ink| {
+        use slint::{ComponentHandle, Model};
+        let Some(w) = from.upgrade() else { return Image::default() };
+        let mut c = Canvas::new((width, height), w.window().scale_factor());
+        c.curve(&days.iter().map(|d| d.share).collect::<Vec<_>>(), edge, [ink.red(), ink.green(), ink.blue()].map(|v| v as f32 / 255.0));
+        c.image()
     });
     api.on_visual(move |look, offset, width, height, _| {
         use slint::ComponentHandle;
-        let Some(w) = theme.upgrade() else { return Image::default() };
+        let Some(w) = window.upgrade() else { return Image::default() };
         rest_if_unused();
         let dark = w.global::<Theme>().get_dark();
         let (width, height) = (width.min(visualizer::size(&look).0 * 2.0), height);
@@ -145,7 +131,7 @@ pub fn days(all: &[RecordingMeta], today: NaiveDate) -> Vec<Day> {
     }
     let most = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
     let name = |i: usize| (first + Days::new(i as u64)).format("%-d %b").to_string();
-    counts.iter().enumerate().map(|(i, &n)| Day { name: name(i).into(), words: n as i32, share: n as f32 / most, today: i == 13 }).collect()
+    counts.iter().enumerate().map(|(i, &n)| Day { name: name(i).into(), words: format!("{} {}", thousands(n), if n == 1 { "word" } else { "words" }).into(), share: n as f32 / most, today: i == 13 }).collect()
 }
 
 #[cfg(test)]
@@ -169,7 +155,7 @@ mod tests {
         assert_eq!((s.words.as_str(), s.saved.as_str(), s.apps.as_str()), ("3,210", "1 h 18 min", "2"));
         assert_eq!(stats(&[], "all", today).speed, "–");
         let d = days(&all, today);
-        assert_eq!((d.len(), d[13].words, d[11].words, d[8].words), (14, 80, 70, 60));
+        assert_eq!((d.len(), d[13].words.as_str(), d[11].words.as_str(), d[0].words.as_str()), (14, "80 words", "70 words", "0 words"));
         assert!(d[13].today && d[13].share == 1.0 && d[0].share == 0.0);
     }
 }

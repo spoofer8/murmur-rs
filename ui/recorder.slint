@@ -8,27 +8,28 @@ export component Recorder inherits Window {
     in property <length> picture-height;
     in property <string> live;
     in property <length> corner;
+    in property <float> scale: 1;
     title: "Murmur recorder";
     no-frame: true;
     always-on-top: true;
     background: transparent;
 
     Rectangle {
-        background: Theme.dark ? #0f111540 : #ffffff90;
+        background: Theme.pane;
         border-radius: root.corner;
         clip: true;
         if root.live != "": Rectangle {
-            x: 22px;
-            y: 14px;
-            width: parent.width - 44px;
-            height: 22px;
+            x: 22px * root.scale;
+            y: 14px * root.scale;
+            width: parent.width - 2 * self.x;
+            height: 22px * root.scale;
             clip: true;
             // The newest words stay in view, gliding rather than jumping.
             Text {
                 x: min(0px, parent.width - self.preferred-width);
                 text: root.live;
                 color: Theme.ink;
-                font-size: 14px;
+                font-size: max(11px, 14px * root.scale); // any smaller is hard to read
                 font-weight: 500;
                 wrap: no-wrap;
                 animate x { duration: Theme.move; easing: ease-out; }

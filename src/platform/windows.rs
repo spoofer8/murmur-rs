@@ -493,6 +493,13 @@ pub fn glass_window(hwnd: *mut c_void) {
     let _ = unsafe { DwmExtendFrameIntoClientArea(HWND(hwnd), &all) };
 }
 
+/// Windows has no glass for part of a window; the window paints its own panes on the acrylic.
+pub fn has_glass() -> bool {
+    false
+}
+
+pub fn glass_pane(_: *mut c_void, _name: &str, _place: [f64; 4], _radius: f64) {}
+
 /// The system's "Animation effects" setting, turned off.
 pub fn reduce_motion() -> bool {
     let mut on = windows::core::BOOL(1);
@@ -554,6 +561,29 @@ pub fn on_reopen(f: fn()) {
 
 pub fn open(target: &str) {
     unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, SW_SHOWNORMAL) };
+}
+
+// MARK: updates
+
+pub fn can_update() -> Result<(), String> {
+    let installed = std::env::current_exe().is_ok_and(|e| e.with_file_name("uninstall.exe").exists());
+    if installed { Ok(()) } else { Err("This copy wasn't installed with the installer, so it doesn't update itself.".into()) }
+}
+
+/// The download is the installer itself.
+pub fn unpack_update(_dir: &std::path::Path) -> Result<(), String> {
+    Ok(())
+}
+
+/// Runs the installer without its window. It closes Murmur, replaces it and opens it again.
+pub fn install_update(dir: &std::path::Path) -> Result<(), String> {
+    let installer = std::process::Command::new(dir.join(crate::updates::FILE)).arg("/S").spawn();
+    installer.map(drop).map_err(|e| format!("Couldn't start the installer: {e}"))
+}
+
+/// The installer is still finishing when the new version starts; what's left then goes next time.
+pub fn clear_update(dir: &std::path::Path) {
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 pub fn reveal(path: &std::path::Path) {

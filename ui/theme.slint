@@ -1,26 +1,22 @@
 import { Palette } from "std-widgets.slint";
 
-// Light on glass. Everything sits on the system's own blurred glass, so surfaces are see-through tints; the
-// three accents come from the colours you choose for your voice (`ui/mod.rs` sets them).
+// The window lets three quarters of what's behind it through, blurred, with real Liquid Glass behind the controls.
+// Everything drawn on top is neutral: colour is for your voice, the makers' logos, and good or bad news.
 export global Theme {
     in property <int> choice; // 0 system, 1 light, 2 dark
     in property <bool> still; // the system's Reduce Motion
-    in property <color> a: #34e0a1;
-    in property <color> b: #22c3e6;
-    in property <color> c: #4f7dff;
-    in property <color> on-accent: #0b0f12;
     out property <bool> dark: root.choice == 2 || (root.choice == 0 && Palette.color-scheme == ColorScheme.dark);
-    out property <color> ink: root.dark ? #f4f6f8 : #14171b;
-    out property <color> soft: root.dark ? #b3bac4 : #525a65;
-    out property <color> card: root.dark ? #ffffff10 : #ffffff9c;
-    out property <color> wash: root.dark ? #ffffff14 : #0d162410;
-    out property <color> press: root.dark ? #ffffff26 : #0d16241f;
-    out property <color> line: root.dark ? #ffffff17 : #0d162417;
-    out property <color> rim: root.dark ? #ffffff2e : #ffffffe0; // light caught on a glass edge
-    out property <color> shade: root.dark ? #00000047 : #1b28401f;
-    out property <color> sheet: root.dark ? #24272d : #ffffff; // menus, which are solid
-    out property <color> alarm: root.dark ? #ff8a7a : #b93526;
-    out property <brush> accent: @linear-gradient(110deg, root.a 0%, root.b 60%, root.c 100%);
+    out property <color> ink: root.dark ? #fffffff2 : #000000de;
+    out property <color> soft: root.dark ? #ffffffc4 : #000000a8;
+    out property <color> paper: root.dark ? #1c1c1e : #ffffff; // on top of ink
+    out property <color> group: root.dark ? #00000085 : #ffffff99; // enough to read on, whatever is behind the window
+    out property <color> pane: root.dark ? #00000080 : #ffffff80; // under the words on a pane of glass
+    out property <color> control: root.dark ? #ffffff1c : #00000012;
+    out property <color> hover: root.dark ? #ffffff12 : #0000000c;
+    out property <color> chosen: root.dark ? #ffffff26 : #0000001a;
+    out property <color> line: root.dark ? #ffffff14 : #00000012;
+    out property <color> good: root.dark ? #5fd38a : #1b7f45;
+    out property <color> alarm: root.dark ? #ff6b5e : #c8321f;
     out property <duration> quick: root.still ? 0ms : 140ms;
     out property <duration> move: root.still ? 0ms : 260ms;
 }

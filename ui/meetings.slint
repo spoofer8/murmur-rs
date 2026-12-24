@@ -1,18 +1,18 @@
 import { Theme } from "theme.slint";
 import { Api, Meeting, Block, Line } from "api.slint";
-import { Btn, Link, DeleteLink, Field, Area, Label, Hint, Heading, Tab, Pick, Column, Title, Rise, Card, Visual } from "kit.slint";
-import { Icons } from "icons.slint";
+import { Btn, Link, DeleteLink, Field, Area, Label, Hint, Heading, Segments, Pick, Column, Rise, Group } from "kit.slint";
 import { ListView } from "std-widgets.slint";
 
 component Said inherits HorizontalLayout {
     in property <Line> line;
-    padding: 6px;
+    padding-top: 6px;
+    padding-bottom: 6px;
     spacing: 12px;
     Text { width: 46px; text: root.line.at; color: Theme.soft; font-size: 12px; }
     VerticalLayout {
         horizontal-stretch: 1;
         spacing: 2px;
-        if root.line.who != "": Text { text: root.line.who; color: root.line.me ? Theme.b : Theme.soft; font-size: 12px; font-weight: 600; }
+        if root.line.who != "": Text { text: root.line.who; color: root.line.me ? Theme.ink : Theme.soft; font-size: 12px; font-weight: 600; }
         Text { text: root.line.text; color: Theme.ink; font-size: 14px; wrap: word-wrap; }
     }
 }
@@ -31,9 +31,9 @@ component Questions inherits VerticalLayout {
     }
 }
 
-component Now inherits Card {
+component Now inherits Group {
     VerticalLayout {
-        padding: 18px;
+        padding: 16px;
         spacing: 12px;
         HorizontalLayout {
             spacing: 12px;
@@ -113,127 +113,115 @@ component Transcript inherits VerticalLayout {
     }
     for l in Api.lines: Rectangle {
         border-radius: 8px;
-        background: touch.has-hover ? Theme.wash : transparent;
+        background: touch.has-hover ? Theme.hover : transparent;
         animate background { duration: Theme.quick; }
         accessible-role: button;
         accessible-label: l.who + ": " + l.text;
         accessible-action-default => { Api.play-meeting(l.seconds); }
-        touch := TouchArea { mouse-cursor: pointer; clicked => { Api.play-meeting(l.seconds); } }
+        touch := TouchArea { clicked => { Api.play-meeting(l.seconds); } }
         Said { line: l; }
     }
 }
 
 component Detail inherits Column {
-    property <string> tab: "notes";
-    VerticalLayout {
-        spacing: 10px;
-        HorizontalLayout { alignment: start; Link { text: "‹ All meetings"; clicked => { Api.open-meeting(""); } } }
-        Field { bare: true; size: 22px; hint: "Name this meeting"; init => { self.text = Api.meeting.title; } edited(t) => { Api.rename-meeting(t); } }
-        Hint { text: Api.meeting.detail; }
-        if Api.meeting-problem != "": Hint { text: Api.meeting-problem; color: Theme.alarm; }
-        if Api.working-id == Api.meeting-id: HorizontalLayout {
-            alignment: start;
-            spacing: 16px;
-            Label { text: Api.working + "…"; }
-            Link { text: "Stop"; clicked => { Api.cancel-processing(); } }
-        }
-        if Api.working-id != Api.meeting-id: HorizontalLayout {
-            alignment: start;
-            spacing: 18px;
-            Link { text: Api.playing == Api.meeting-id ? "Stop playing" : "Play"; clicked => { Api.play-meeting(0); } }
-            Link { text: "Copy " + (root.tab == "transcript" ? "transcript" : "notes"); clicked => { Api.copy-meeting(root.tab); } }
-            if Api.has-key("Notion", Api.rev): Link { text: "Send to Notion"; clicked => { Api.send-to-notion(); } }
-            Link { text: "Transcribe again"; clicked => { Api.transcribe-again(); } }
-            DeleteLink { confirmed => { Api.delete-meeting(); } }
-        }
-        HorizontalLayout {
-            padding-top: 10px;
-            alignment: start;
-            spacing: 4px;
-            Tab { text: "Notes"; current: root.tab == "notes"; clicked => { root.tab = "notes"; } }
-            Tab { text: "Transcript"; current: root.tab == "transcript"; clicked => { root.tab = "transcript"; } }
-            Tab { text: "Ask"; current: root.tab == "ask"; clicked => { root.tab = "ask"; } }
-        }
-        Rectangle { height: 1px; background: Theme.line; }
-        if root.tab == "notes": VerticalLayout {
-            padding-top: 8px;
-            for b[i] in Api.notes: Rise { order: i; NoteBlock { block: b; } }
-            if Api.notes.length == 0 && Api.working-id != Api.meeting-id: Hint { text: "No notes yet."; }
-            if Api.lines.length > 0 && Api.working-id != Api.meeting-id: HorizontalLayout {
-                padding-top: 20px;
+    Group {
+        VerticalLayout {
+            padding: 14px;
+            padding-top: 11px;
+            spacing: 6px;
+            Field { bare: true; size: 22px; hint: "Name this meeting"; init => { self.text = Api.meeting.title; } edited(t) => { Api.rename-meeting(t); } }
+            Hint { text: Api.meeting.detail; }
+            if Api.meeting-problem != "": Hint { text: Api.meeting-problem; color: Theme.alarm; }
+            if Api.working-id == Api.meeting-id: HorizontalLayout {
                 alignment: start;
-                spacing: 12px;
-                Text { text: "Write them again as"; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
-                Pick { name: "Notes template"; options: Api.templates; hint: "Choose a template"; picked(id) => { Api.write-notes(id); } }
+                spacing: 16px;
+                Label { text: Api.working + "…"; }
+                Link { text: "Stop"; clicked => { Api.cancel-processing(); } }
             }
+            HorizontalLayout {
+                padding-top: 12px;
+                padding-bottom: 14px;
+                alignment: start;
+                Segments {
+                    options: [{ id: "notes", label: "Notes" }, { id: "transcript", label: "Transcript" }, { id: "ask", label: "Ask" }];
+                    value: Api.tab;
+                    picked(id) => { Api.tab = id; }
+                }
+            }
+            if Api.tab == "notes": VerticalLayout {
+                for b[i] in Api.notes: Rise { order: i; NoteBlock { block: b; } }
+                if Api.notes.length == 0 && Api.working-id != Api.meeting-id: Hint { text: "No notes yet."; }
+                if Api.lines.length > 0 && Api.working-id != Api.meeting-id: HorizontalLayout {
+                    padding-top: 20px;
+                    alignment: start;
+                    spacing: 4px;
+                    Text { text: "Write them again as"; color: Theme.soft; font-size: 13px; vertical-alignment: center; }
+                    Pick { name: "Notes style"; options: Api.templates; hint: "Choose a style"; picked(id) => { Api.write-notes(id); } }
+                }
+            }
+            if Api.tab == "transcript": Transcript { }
+            if Api.tab == "ask": Questions { }
         }
-        if root.tab == "transcript": Transcript { }
-        if root.tab == "ask": Questions { }
     }
 }
 
-component All inherits VerticalLayout {
-    property <length> side: max(24px, (root.width - 700px) / 2);
-    HorizontalLayout { padding-left: root.side; padding-right: root.side; Title { text: "Meetings"; } }
-    HorizontalLayout {
-        padding-left: root.side;
-        padding-right: root.side;
-        spacing: 12px;
-        Field { hint: "Search titles, notes and transcripts"; edited(t) => { Api.search(t); } }
-        Btn { text: "Add a recording…"; icon: Icons.file-audio; clicked => { Api.open-file(); } }
-        if !Api.recording: Btn { primary: true; text: "Record"; icon: Icons.mic; clicked => { Api.record(""); } }
-    }
-    if Api.recording: VerticalLayout {
-        padding-left: root.side;
-        padding-right: root.side;
-        padding-top: 18px;
-        Now { }
-    }
-    if Api.meetings.length == 0 && !Api.recording: VerticalLayout {
-        alignment: center;
-        padding: 32px;
-        spacing: 8px;
-        vertical-stretch: 1;
-        Heading { text: "No meetings yet"; horizontal-alignment: center; }
-        Hint { text: "Murmur notices when you join a call and offers to record it."; horizontal-alignment: center; }
-    }
-    if Api.meetings.length > 0 || Api.recording: ListView {
-        vertical-stretch: 1;
-        for m in Api.meetings: VerticalLayout {
-            padding-left: root.side;
-            padding-right: root.side;
-            padding-bottom: 8px;
-            if m.day != "": VerticalLayout {
-                padding-top: 18px;
-                padding-bottom: 8px;
-                Text { text: m.day; color: Theme.soft; font-size: 12px; font-weight: 600; }
+component All inherits Rectangle {
+    VerticalLayout {
+        padding-left: max(22px, (root.width - 688px) / 2);
+        padding-right: self.padding-left;
+        padding-top: 10px;
+        padding-bottom: 18px;
+        spacing: 18px;
+        if Api.recording: Now { }
+        if Api.meetings.length > 0 || !Api.recording: Group {
+            vertical-stretch: 1;
+            clip: true;
+            if Api.meetings.length == 0: VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Heading { text: "No meetings yet"; horizontal-alignment: center; }
+                Hint { text: "Murmur notices when you join a call and offers to record it."; horizontal-alignment: center; }
             }
-            Rectangle {
-                border-radius: 14px;
-                background: touch.has-hover ? Theme.press : Theme.card;
-                border-width: 1px;
-                border-color: Theme.line;
-                animate background { duration: Theme.quick; }
-                accessible-role: button;
-                accessible-label: m.title;
-                accessible-action-default => { Api.open-meeting(m.id); }
-                touch := TouchArea { mouse-cursor: pointer; clicked => { Api.open-meeting(m.id); } }
-                VerticalLayout {
-                    padding: 14px;
-                    spacing: 3px;
-                    Text { text: m.title; color: Theme.ink; font-size: 14px; font-weight: 600; overflow: elide; }
-                    Hint { text: Api.working-id == m.id ? Api.working + "…" : m.detail; }
-                    if m.snippet != "": Hint { text: m.snippet; }
+            if Api.meetings.length > 0: ListView {
+                for m in Api.meetings: VerticalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    if m.day != "": VerticalLayout {
+                        padding-left: 10px;
+                        padding-top: 16px;
+                        padding-bottom: 6px;
+                        Heading { text: m.day; }
+                    }
+                    Rectangle {
+                        border-radius: 9px;
+                        background: touch.has-hover ? Theme.hover : transparent;
+                        animate background { duration: Theme.quick; }
+                        accessible-role: button;
+                        accessible-label: m.title;
+                        accessible-action-default => { Api.open-meeting(m.id); }
+                        touch := TouchArea { clicked => { Api.open-meeting(m.id); } }
+                        VerticalLayout {
+                            padding: 10px;
+                            padding-bottom: 11px;
+                            spacing: 3px;
+                            HorizontalLayout {
+                                spacing: 16px;
+                                Text { text: m.title; color: Theme.ink; font-size: 13px; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+                                Text { text: Api.working-id == m.id ? Api.working + "…" : m.detail; color: Theme.soft; font-size: 12px; }
+                            }
+                            if m.snippet != "": Hint { text: m.snippet; }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-export component MeetingsPage inherits VerticalLayout {
-    if Api.meeting-id == "": All { }
+export component MeetingsPage inherits Rectangle {
+    if Api.meeting-id == "": All { width: 100%; height: 100%; }
     // Made afresh for each meeting, so nothing from the last one is left in the fields.
-    for id in [Api.meeting-id]: VerticalLayout {
-        if id != "": Detail { }
+    for id in [Api.meeting-id]: Rectangle {
+        if id != "": Detail { width: 100%; height: 100%; }
     }
 }

@@ -4,12 +4,12 @@ export struct Meeting { id: string, day: string, title: string, detail: string, 
 export struct Line { at: string, seconds: int, who: string, text: string, me: bool }
 export struct Block { kind: string, text: string }
 export struct Answer { question: string, answer: string }
-export struct ModelRow { id: string, name: string, about: string, size: string, installed: bool, borrowed: bool, progress: float }
+export struct ModelRow { id: string, name: string, maker: string, job: string, about: string, size: string, installed: bool, borrowed: bool, progress: float }
 export struct ModeRow { key: string, name: string, about: string, active: bool }
 export struct Pair { id: string, first: string, second: string }
 
 export struct Stats { words: string, speed: string, saved: string, apps: string }
-export struct Day { name: string, words: int, share: float, today: bool }
+export struct Day { name: string, words: string, share: float, today: bool }
 export struct Swatch { id: string, label: string, a: color, b: color, c: color }
 
 // Everything the window shows and does. Rust fills it in (`src/ui/main_window.rs`).
@@ -18,6 +18,9 @@ export global Api {
     callback open-page(page: string);
     in property <bool> mac;
     in property <bool> awake: true; // the window is in front
+    in property <bool> glass; // the system has Liquid Glass
+    in property <int> shown; // goes up when the window has appeared, so the glass can be put in place
+    callback pane(name: string, x: float, y: float, width: float, height: float, radius: float);
 
     // Home
     in property <Stats> stats;
@@ -29,7 +32,7 @@ export global Api {
     // The recorder's look
     in property <[Choice]> looks;
     in property <[Swatch]> colours;
-    pure callback glow(place: string, width: float, height: float, dark: bool, colour: color) -> image;
+    pure callback curve(days: [Day], width: float, height: float, edge: float, ink: color) -> image;
     pure callback visual(look: string, offset: float, width: float, height: float, frame: int) -> image;
 
     // Settings and the open mode, by path: "/sounds", "/meetings/detect", "mode/name". `rev` changes with them.
@@ -66,6 +69,7 @@ export global Api {
     in property <string> working-id;
     in property <string> working;
     in property <string> meeting-id;
+    in-out property <string> tab: "notes"; // of the open meeting: notes, transcript or ask
     in property <Meeting> meeting;
     in property <string> meeting-problem;
     in property <[Block]> notes;
@@ -112,6 +116,7 @@ export global Api {
 
     // Models and keys
     in property <[ModelRow]> models;
+    in property <int> installed; // how many of them
     callback download(id: string);
     callback cancel-download(id: string);
     callback delete-model(id: string);
@@ -125,4 +130,9 @@ export global Api {
     callback allow(what: string);
     callback check-permissions();
     callback open-data-folder();
+    in property <string> version;
+    in property <string> update-status;
+    in property <bool> update-ready; // downloaded, and waiting for a restart
+    callback check-for-update();
+    callback restart-to-update();
 }

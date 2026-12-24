@@ -1,0 +1,74 @@
+name: Release
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The tag matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: Install NSIS
+        run: '[ -f "/c/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress'
+      - run: cargo test --locked --target x86_64-pc-windows-msvc
+      - run: scripts/bundle-windows.sh
+      - run: mv dist/*setup.exe Murmur-RS-windows-setup.exe
+      - name: Install it, see it start, and remove it
+        shell: pwsh
+        run: |
+          # Not -Wait: that also waits for Murmur, which the installer opens.
+          (Start-Process ./Murmur-RS-windows-setup.exe /S -PassThru).WaitForExit()
+          Start-Sleep 20
+          Get-Content "$env:APPDATA\Murmur RS\murmur.log"
+          if (!(Get-Process murmur-rs -ErrorAction SilentlyContinue)) { throw 'Murmur RS is not running' }
+          Start-Process -Wait "$env:LOCALAPPDATA\Programs\Murmur RS\uninstall.exe" /S
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: Murmur-RS-windows-setup.exe
+          if-no-files-found: error
+          compression-level: 0
+  # Proves that the Mac app builds and passes its tests. The one people download is signed by scripts/release.sh.
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: cargo test --locked
+      - run: scripts/bundle-mac.sh
+        env:
+          SIGN_IDENTITY: '-'
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+      - name: Add the installer to the draft and publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          files=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          grep -qx Murmur-RS-mac.dmg <<< "$files" || { echo "Make releases with scripts/release.sh"; exit 1; }
+          gh release upload "$GITHUB_REF_NAME" Murmur-RS-windows-setup.exe --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

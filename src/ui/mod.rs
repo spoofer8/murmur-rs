@@ -101,16 +101,17 @@ fn glassy(a: winit::window::WindowAttributes) -> winit::window::WindowAttributes
     a.with_transparent(true).with_system_backdrop(BackdropType::TransientWindow)
 }
 
-/// Three strokes, short, tall, short.
+/// The app icon's two arches, the back one fainter.
 fn tray_icon(shade: u8) -> slint::Image {
     let mut px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(36, 36);
     for (i, p) in px.make_mut_slice().iter_mut().enumerate() {
         let (x, y) = ((i % 36) as f32 + 0.5, (i / 36) as f32 + 0.5);
-        let ink = [(9.0, 5.0), (18.0, 11.0), (27.0, 5.0)].iter().map(|&(cx, half): &(f32, f32)| {
-            let away = ((x - cx).powi(2) + ((y - 18.0).abs() - half).max(0.0).powi(2)).sqrt();
-            (2.7 - away).clamp(0.0, 1.0)
-        });
-        *p = slint::Rgba8Pixel::new(shade, shade, shade, (ink.fold(0.0, f32::max) * 255.0) as u8);
+        // How much of this pixel an arch covers: a half circle on two legs.
+        let arch = |cx: f32| {
+            let away = if y < 15.0 { ((x - cx).hypot(y - 15.0) - 6.0).abs() } else { ((x - cx).abs() - 6.0).hypot((y - 27.0).max(0.0)) };
+            (2.9 - away).clamp(0.0, 1.0)
+        };
+        *p = slint::Rgba8Pixel::new(shade, shade, shade, (arch(24.0).max(arch(12.0) * 0.55) * 255.0) as u8);
     }
     slint::Image::from_rgba8(px)
 }
@@ -122,8 +123,6 @@ fn theme() -> i32 {
         _ => 0,
     }
 }
-
-pub use home::dress;
 
 /// Matches a window's title bar and glass to the chosen appearance; None follows the system.
 fn set_look(w: &winit::window::Window) {
@@ -177,6 +176,15 @@ fn heard() -> (f32, [f32; crate::audio::BANDS]) {
 pub fn live_text(text: &str) {
     let text = text.to_string();
     on_ui(move |a| float::show_words(a, &text));
+}
+
+/// Quits, from any thread.
+pub fn quit() {
+    on_ui(|_| drop(slint::quit_event_loop()));
+}
+
+pub fn updates_changed() {
+    main_window::pages(main_window::show_updates);
 }
 
 pub fn toast(title: &str, body: &str) {

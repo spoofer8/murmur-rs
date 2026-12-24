@@ -7,7 +7,7 @@ use crate::data::{History, Mode, Preset, RecordingMeta, Replacement, SettingsFil
 use crate::engine::{self, deepgram, models};
 use crate::meetings::{self, notes, notion, store};
 use crate::platform::{self, Permission};
-use crate::{audio, dictation, hotkeys, prefs, prompts};
+use crate::{audio, dictation, hotkeys, prefs, prompts, updates};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -37,6 +37,12 @@ pub(super) fn pages(f: impl FnOnce(Api) + Send + 'static) {
     });
 }
 
+pub(super) fn show_updates(api: Api) {
+    let (text, ready) = updates::status();
+    api.set_update_status(text.into());
+    api.set_update_ready(ready);
+}
+
 /// Opens the window, on a page if one is named, and brings it to the front.
 pub fn open(page: &str) {
     let page = page.to_string();
@@ -50,7 +56,7 @@ pub fn open(page: &str) {
         let Some(w) = &a.main else { return };
         platform::set_in_dock(true);
         w.global::<Theme>().set_choice(theme());
-        super::dress(&w.global::<Theme>());
+        w.global::<Theme>().set_still(platform::reduce_motion());
         if let Err(e) = w.show() {
             return log::error!("window: {e}");
         }
@@ -69,10 +75,14 @@ fn title_bar(w: &MainWindow) {
     use slint::winit_030::WinitWindowAccessor;
     w.window().with_winit_window(|w| {
         super::set_look(w);
+        #[cfg(target_os = "macos")] // Windows has its acrylic
+        w.set_blur(true);
         if let Some(v) = super::native(w) {
             platform::glass_window(v);
         }
     });
+    let api = w.global::<Api>();
+    api.set_shown(api.get_shown() + 1);
 }
 
 fn close(a: &mut App) {
@@ -294,7 +304,10 @@ fn show_meeting(id: &str) {
     let Some(r) = store::find(id) else { return };
     let mut problems: Vec<String> = r.error.iter().cloned().chain(r.warnings.clone()).collect();
     problems.dedup();
-    let blocks = blocks(&r.notes());
+    let mut blocks = blocks(&r.notes());
+    if blocks.first().is_some_and(|b| b.kind == "h1" && b.text == r.title.as_str()) {
+        blocks.remove(0); // the page already shows the meeting's name
+    }
     let lines = lines(store::lines(&r.transcript()));
     let speakers: Vec<SharedString> = r.speakers().into_iter().filter(|s| s != "Me").map(Into::into).collect();
     let answers = answers();
@@ -399,7 +412,8 @@ pub fn settings_changed() {
         let mut voices = vec![choice(deepgram::MODEL_ID, ready(deepgram::NAME, has_key("Deepgram")))];
         voices.extend(models::ALL.iter().filter(|m| m.kind == models::Kind::Voice).map(|m| choice(m.id, ready(m.name, m.is_installed()))));
         let rows: Vec<ModelRow> = models::ALL.iter().map(|m| ModelRow {
-            id: m.id.into(), name: m.name.into(), about: m.about.into(),
+            id: m.id.into(), name: m.name.into(), maker: m.maker.into(), about: m.about.into(),
+            job: match m.kind { models::Kind::Voice => "voice", models::Kind::Language => "writing", models::Kind::Live => "live", models::Kind::Speakers => "speakers" }.into(),
             size: if m.size > 1_000_000_000 { format!("{:.1} GB", m.size as f64 / 1e9) } else { format!("{} MB", m.size / 1_000_000) }.into(),
             installed: m.is_installed(), borrowed: m.is_borrowed(), progress: models::progress(m).unwrap_or(-1.0),
         }).collect();
@@ -411,12 +425,12 @@ pub fn settings_changed() {
             let Some(w) = &a.main else { return };
             w.global::<Theme>().set_choice(theme());
             title_bar(w);
-            super::dress(&w.global::<Theme>());
             let api = w.global::<Api>();
             api.set_modes(model(modes));
             api.set_mode_apps(model(open.activation_apps.iter().map(|id| choice(id.as_str(), running.iter().find(|r| r.id.eq_ignore_ascii_case(id)).map_or(id.as_str(), |r| r.name.as_str()))).collect()));
             api.set_running_apps(model(running.iter().map(|r| choice(r.id.as_str(), r.name.as_str())).collect()));
             api.set_voices(model(voices));
+            api.set_installed(rows.iter().filter(|m| m.installed).count() as i32);
             api.set_models(model(rows));
             api.set_templates(model(templates));
             api.set_own_templates(model(styles));
@@ -492,6 +506,20 @@ fn create() -> Result<MainWindow, slint::PlatformError> {
     });
     let api = w.global::<Api>();
     api.set_mac(cfg!(target_os = "macos"));
+    api.set_version(updates::VERSION.into());
+    show_updates(w.global::<Api>());
+    api.on_check_for_update(|| drop(std::thread::spawn(updates::check)));
+    api.on_restart_to_update(|| drop(std::thread::spawn(updates::restart)));
+    api.set_glass(platform::has_glass());
+    let window = w.as_weak();
+    api.on_pane(move |name, x, y, width, height, radius| {
+        let Some(w) = window.upgrade() else { return };
+        w.window().with_winit_window(|w| {
+            if let Some(v) = super::native(w) {
+                platform::glass_pane(v, &name, [x, y, width, height].map(f64::from), radius as f64);
+            }
+        });
+    });
     let mut languages: Vec<Choice> = LANGUAGES.iter().map(|l| choice(*l, prompts::language_name(l))).collect();
     languages[1..].sort_by(|a, b| a.label.cmp(&b.label));
     api.set_languages(model(languages.clone()));

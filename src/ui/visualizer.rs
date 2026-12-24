@@ -23,6 +23,9 @@ pub const COLOURS: [(&str, &str, [u32; 3]); 5] = [
     ("mono", "Mono", [0xffffff, 0xd4d9e0, 0x9aa3af]),
 ];
 
+/// How much smaller the small recorder is.
+pub const SMALL: f32 = 0.65;
+
 pub fn size(style: &str) -> (f32, f32) {
     STYLES.iter().find(|s| s.0 == style).unwrap_or(&STYLES[0]).2
 }
@@ -116,6 +119,23 @@ fn along(c: &[Rgb; 3], x: f32) -> Rgb {
     if x < 0.5 { mix(c[0], c[1], x * 2.0) } else { mix(c[1], c[2], x * 2.0 - 1.0) }
 }
 
+/// The height of a smooth line through `points` at `t`, counted in points. Between two of them it never leaves the
+/// range they span (Fritsch and Carlson's monotone curve), so it doesn't show more or less than was really there.
+fn between(points: &[f32], t: f32) -> f32 {
+    let Some(last) = points.len().checked_sub(2) else { return points.first().copied().unwrap_or(0.0) };
+    let i = (t.max(0.0) as usize).min(last);
+    let rise = |i: usize| points[i + 1] - points[i];
+    let lean = |i: usize| match i {
+        0 => rise(0),
+        i if i > last => rise(last),
+        i if rise(i - 1) * rise(i) <= 0.0 => 0.0,
+        i => 2.0 * rise(i - 1) * rise(i) / (rise(i - 1) + rise(i)),
+    };
+    let t = (t - i as f32).clamp(0.0, 1.0);
+    let (t2, t3) = (t * t, t * t * t);
+    points[i] * (2.0 * t3 - 3.0 * t2 + 1.0) + lean(i) * (t3 - 2.0 * t2 + t) + points[i + 1] * (3.0 * t2 - 2.0 * t3) + lean(i + 1) * (t3 - t2)
+}
+
 /// A picture with premultiplied alpha, at the screen's own resolution.
 pub struct Canvas {
     pub width: usize,
@@ -140,20 +160,38 @@ impl Canvas {
         p[3] = a + p[3] * (1.0 - a);
     }
 
-    /// A capsule standing on `x`, reaching `half` above and below `y`, with a glow around it. In points.
-    fn capsule(&mut self, x: f32, y: f32, half: f32, radius: f32, c: Rgb, alpha: f32, glow: f32) {
+    /// A capsule standing on `x`, reaching `half` above and below `y`. In points.
+    fn capsule(&mut self, x: f32, y: f32, half: f32, radius: f32, c: Rgb, alpha: f32) {
         let s = self.scale;
-        let (cx, cy, half, r, reach) = (x * s, y * s, (half - radius).max(0.0) * s, radius * s, radius * s * if glow > 0.01 { 4.0 } else { 1.0 } + 1.0);
+        let (cx, cy, half, r) = (x * s, y * s, (half - radius).max(0.0) * s, radius * s);
         let span = |c: f32, r: f32, max: usize| ((c - r).floor().max(0.0) as usize)..((c + r).ceil().max(0.0) as usize).min(max);
-        for py in span(cy, half + reach, self.height) {
-            for px in span(cx, reach, self.width) {
+        for py in span(cy, half + r + 1.0, self.height) {
+            for px in span(cx, r + 1.0, self.width) {
                 let (dx, dy) = (px as f32 + 0.5 - cx, ((py as f32 + 0.5 - cy).abs() - half).max(0.0));
                 let away = (dx * dx + dy * dy).sqrt() - r;
-                let halo = if glow > 0.01 { glow * (1.0 - away / (reach - r)).clamp(0.0, 1.0).powi(3) } else { 0.0 };
-                let a = (0.5 - away).clamp(0.0, 1.0).max(halo) * alpha;
+                let a = (0.5 - away).clamp(0.0, 1.0) * alpha;
                 if a > 0.004 {
                     self.over(px, py, c, a);
                 }
+            }
+        }
+    }
+
+    /// A line through `shares` (0 to 1) that fades out below. The first and last sit `edge` points from the sides, and
+    /// so do the highest and lowest from the top and bottom.
+    pub fn curve(&mut self, shares: &[f32], edge: f32, c: Rgb) {
+        let (edge, half) = (edge * self.scale, self.scale);
+        let (wide, tall) = (self.width as f32 - 2.0 * edge, self.height as f32 - 2.0 * edge);
+        let bottom = edge + tall;
+        let at = |x: f32| bottom - between(shares, (x - edge) / wide * (shares.len() as f32 - 1.0)) * tall;
+        for x in edge as usize..((edge + wide).max(0.0) as usize).min(self.width) {
+            let line = at(x as f32 + 0.5);
+            // A steep line covers more of a column than a flat one.
+            let steep = (at(x as f32 + 1.0) - at(x as f32)).hypot(1.0);
+            for y in (line - (half + 1.0) * steep).max(0.0) as usize..self.height {
+                let p = y as f32 + 0.5;
+                let fade = if p > line { 0.3 * ((bottom - p) / tall).max(0.0) } else { 0.0 };
+                self.over(x, y, c, (half + 0.5 - (p - line).abs() / steep).clamp(0.0, 1.0).max(fade));
             }
         }
     }
@@ -200,15 +238,14 @@ impl Canvas {
                 let b = (turn * 0.93 + 1.1).sin() * narrow * loud * h * -0.3;
                 let (top, bottom) = (a.min(b) + h / 2.0, a.max(b) + h / 2.0);
                 let colour = along(c, (tint * 0.7 + at * 0.3).fract().max(if tint == 1.0 { 0.85 } else { 0.0 }));
-                let soft = 1.6 * self.scale;
-                let glow = 7.0 * self.scale;
-                for y in (top - glow).max(0.0) as usize..((bottom + glow).max(0.0) as usize + 1).min(self.height) {
+                let soft = 0.75 * self.scale;
+                for y in (top - soft).max(0.0) as usize..((bottom + soft).max(0.0) as usize + 1).min(self.height) {
                     let p = y as f32 + 0.5;
                     let out = (top - p).max(p - bottom).max(0.0);
-                    let rim = 1.0 - ((p - top).abs().min((p - bottom).abs()) / soft).min(1.0);
-                    let body = if out == 0.0 { 0.42 + 0.5 * rim } else { (1.0 - out / soft).max(0.0) * 0.8 };
-                    let halo = 0.2 * (1.0 - out / glow).max(0.0).powi(2);
-                    self.over(x, y, mix(colour, [1.0; 3], 0.35 * rim), body.max(halo) * narrow.sqrt());
+                    // Like silk: thin in the middle, gathered towards its lower edge.
+                    let hang = ((p - top) / (bottom - top).max(1.0)).clamp(0.0, 1.0);
+                    let body = (0.3 + 0.55 * hang * hang) * (1.0 - out / soft).clamp(0.0, 1.0);
+                    self.over(x, y, colour, body * narrow.sqrt());
                 }
             }
         }
@@ -225,7 +262,7 @@ impl Canvas {
             let tall = (v.band(0.08 + out * 0.85) * (1.0 - 0.35 * out) + rest).min(1.0);
             let half = 1.75 + tall * (h / 2.0 - 8.0);
             let x = w / 2.0 + (i as f32 - (n - 1) as f32 / 2.0) * 6.0;
-            self.capsule(x, h / 2.0, half, 1.75, along(c, at), 0.55 + 0.45 * tall.sqrt(), 0.35 * tall);
+            self.capsule(x, h / 2.0, half, 1.75, along(c, at), 0.55 + 0.45 * tall.sqrt());
         }
     }
 
@@ -241,7 +278,7 @@ impl Canvas {
             let born = (from_right / 1.5).min(1.0);
             let l = v.past[PAST - 1 - i] * born;
             let fade = (at * 4.0).clamp(0.0, 1.0) * born;
-            self.capsule(x, h / 2.0, 1.4 + l * (h / 2.0 - 9.0), 1.4, along(c, at), fade * (0.4 + 0.6 * l.sqrt()), 0.3 * l);
+            self.capsule(x, h / 2.0, 1.4 + l * (h / 2.0 - 9.0), 1.4, along(c, at), fade * (0.4 + 0.6 * l.sqrt()));
         }
     }
 
@@ -249,7 +286,7 @@ impl Canvas {
     fn orb(&mut self, v: &Voice, c: &[Rgb; 3]) {
         let (w, h) = (self.width as f32, self.height as f32);
         let side = w.min(h);
-        let base = side * (0.25 + 0.075 * v.level);
+        let base = side * (0.29 + 0.08 * v.level);
         let lobes: [(f32, f32, f32); 4] = std::array::from_fn(|k| (k as f32 + 2.0, (0.018 + 0.11 * v.band(k as f32 * 0.22)) / (1.0 + k as f32 * 0.45), v.phase * [0.9, -1.2, 1.5, -0.7][k] + k as f32 * 1.7));
         let lights: [(f32, f32); 3] = std::array::from_fn(|k| {
             let a = v.phase * [0.7, -0.5, 0.9][k] + k as f32 * TAU / 3.0;
@@ -265,9 +302,6 @@ impl Canvas {
                 let turn = dy.atan2(dx);
                 let r = base * (1.0 + lobes.iter().map(|&(n, a, p)| a * (n * turn + p).sin()).sum::<f32>());
                 let near = far / r;
-                // The glow runs under the drop's soft edge, so no line shows between them.
-                let glow = (1.0 - (far - r).max(0.0) / (side / 2.0 - r).max(1.0)).clamp(0.0, 1.0);
-                self.over(x, y, along(c, 0.5 + 0.5 * (turn + v.phase).sin()), glow.powi(3) * (0.2 + 0.5 * v.level));
                 let cover = (r - far + 0.5).clamp(0.0, 1.0);
                 if cover == 0.0 {
                     continue;
@@ -280,10 +314,10 @@ impl Canvas {
                     (0..3).for_each(|i| colour[i] += c[k][i] * part);
                 }
                 let colour = colour.map(|x| x / sum);
-                // Darker at the edge and a soft light at the top left, like a glass bead.
+                // Darker at the edge and a soft light at the top left.
                 let edge = near.powi(4);
                 let shine = (1.0 - ((dx + base * 0.32).powi(2) + (dy + base * 0.42).powi(2)).sqrt() / (base * 0.6)).max(0.0).powi(2);
-                let colour = mix(mix(colour, [0.0; 3], 0.22 * edge), [1.0; 3], 0.62 * shine + 0.25 * (near * PI).sin().max(0.0) * v.level);
+                let colour = mix(mix(colour, [0.0; 3], 0.16 * edge), [1.0; 3], 0.3 * shine + 0.18 * (near * PI).sin().max(0.0) * v.level);
                 self.over(x, y, colour, cover);
             }
         }
@@ -303,7 +337,7 @@ impl Canvas {
                 let shimmer = 0.5 + 0.5 * (v.time * 2.2 - at * 7.0 + out * 2.0).sin();
                 let (x, y) = (w / 2.0 + (i as f32 - (cols - 1) as f32 / 2.0) * step, h / 2.0 + (j as f32 - (rows - 1) as f32 / 2.0) * step);
                 let r = 1.0 + 1.35 * lit;
-                self.capsule(x, y, r, r, along(c, at), 0.16 + 0.12 * shimmer + 0.72 * lit, 0.25 * lit);
+                self.capsule(x, y, r, r, along(c, at), 0.16 + 0.12 * shimmer + 0.72 * lit);
             }
         }
     }
@@ -336,27 +370,6 @@ impl Canvas {
     }
 }
 
-/// Soft light behind everything: `ground` with a glow of colour at each spot (x and y as a share of the size, reach
-/// in points). Drawn once at one pixel per point, with a fine grain, because eight bits of colour show rings.
-pub fn glow(size: (f32, f32), ground: [f32; 4], spots: &[(f32, f32, f32, Rgb, f32)]) -> slint::Image {
-    let mut c = Canvas::new(size, 1.0);
-    for y in 0..c.height {
-        for x in 0..c.width {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            c.over(x, y, [ground[0], ground[1], ground[2]], ground[3]);
-            for &(sx, sy, reach, colour, strength) in spots {
-                let far = ((px - sx * size.0).powi(2) + (py - sy * size.1).powi(2)).sqrt() / reach;
-                if far < 1.0 {
-                    c.over(x, y, colour, strength * (0.5 + 0.5 * (far * PI).cos()));
-                }
-            }
-            let grain = ((52.982_918 * (0.067_110_56 * px + 0.005_837_15 * py).fract()).fract() - 0.5) / 255.0;
-            c.px[y * c.width + x].iter_mut().for_each(|v| *v = (*v + grain).clamp(0.0, 1.0));
-        }
-    }
-    c.image()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,7 +380,8 @@ mod tests {
 
     #[test]
     fn every_style_shows_your_voice() {
-        for (id, _, size) in STYLES {
+        for ((id, _, (w, h)), scale) in STYLES.into_iter().flat_map(|s| [(s, 1.0), (s, SMALL)]) {
+            let size = (w * scale, h * scale);
             let (mut quiet, mut loud) = (Voice::default(), Voice::default());
             for _ in 0..90 {
                 loud.hear(0.9, [0.8; BANDS]);
@@ -378,11 +392,32 @@ mod tests {
             c.draw(id, &quiet, &colours("lagoon", true));
             let still = light(&c);
             c.draw(id, &loud, &colours("lagoon", true));
-            assert!(still > 20.0, "{id} is never blank");
-            assert!(light(&c) > still * 1.25, "{id} grows with your voice: {still} → {}", light(&c));
+            assert!(still > 20.0 * scale, "{id} is never blank");
+            assert!(light(&c) > still * 1.25, "{id} at {scale} grows with your voice: {still} → {}", light(&c));
             assert!(c.px.iter().flatten().all(|v| (0.0..=1.001).contains(v)), "{id}");
             // Any size, however small.
             Canvas::new((3.0, 2.0), 1.0).draw(id, &loud, &colours("mono", false));
+        }
+    }
+
+    #[test]
+    fn a_curve_shows_what_was_there() {
+        let days = [0.0, 0.0, 1.0, 0.1, 0.1, 0.6, 0.8, 0.0];
+        for (i, d) in days.iter().enumerate() {
+            assert!((between(&days, i as f32) - d).abs() < 1e-5, "day {i}");
+        }
+        for step in 0..=700 {
+            let t = step as f32 / 100.0;
+            let (a, b) = (days[(t as usize).min(6)], days[(t as usize + 1).min(7)]);
+            assert!((a.min(b) - 1e-5..=a.max(b) + 1e-5).contains(&between(&days, t)), "{t}: {}", between(&days, t));
+        }
+        assert_eq!((between(&[], 0.0), between(&[0.4], 3.0)), (0.0, 0.4));
+        for shares in [&days[..], &[0.0; 14], &[], &[1.0]] {
+            for size in [(300.0, 90.0), (3.0, 2.0)] {
+                let mut c = Canvas::new(size, 2.0);
+                c.curve(shares, 5.0, [1.0; 3]);
+                assert!(c.px.iter().flatten().all(|v| (0.0..=1.001).contains(v)));
+            }
         }
     }
 

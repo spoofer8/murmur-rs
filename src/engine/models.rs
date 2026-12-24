@@ -21,6 +21,7 @@ pub enum Kind {
 pub struct Model {
     pub id: &'static str,
     pub name: &'static str,
+    pub maker: &'static str,
     pub about: &'static str,
     pub kind: Kind,
     pub url: &'static str,
@@ -31,6 +32,7 @@ pub struct Model {
 pub const PARAKEET: Model = Model {
     id: "parakeet-tdt-0.6b-v3-q4_k_m",
     name: "Parakeet",
+    maker: "NVIDIA",
     about: "Light and quick. English and 24 other European languages.",
     kind: Kind::Voice,
     url: "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
@@ -41,6 +43,7 @@ pub const PARAKEET: Model = Model {
 pub const COHERE: Model = Model {
     id: "cohere-transcribe-q8_0",
     name: "Cohere Transcribe",
+    maker: "Cohere",
     about: "Most accurate offline. 14 languages, including Arabic, Chinese and Japanese.",
     kind: Kind::Voice,
     url: "https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf/resolve/main/cohere-transcribe-03-2026-Q8_0.gguf",
@@ -51,6 +54,7 @@ pub const COHERE: Model = Model {
 pub const TINY_AYA: Model = Model {
     id: "tiny-aya-global-q4_k_m",
     name: "Tiny Aya",
+    maker: "Cohere",
     about: "Cleans up dictation and writes meeting notes. Non-commercial licence.",
     kind: Kind::Language,
     url: "https://huggingface.co/CohereLabs/tiny-aya-global-GGUF/resolve/main/tiny-aya-global-q4_k_m.gguf",
@@ -61,6 +65,7 @@ pub const TINY_AYA: Model = Model {
 pub const NEMOTRON: Model = Model {
     id: "nemotron-streaming-en-q8_0",
     name: "Nemotron Streaming",
+    maker: "NVIDIA",
     about: "Shows your words while you speak. English only.",
     kind: Kind::Live,
     url: "https://huggingface.co/handy-computer/nemotron-speech-streaming-en-0.6b-gguf/resolve/main/nemotron-speech-streaming-en-0.6b-Q8_0.gguf",
@@ -71,6 +76,7 @@ pub const NEMOTRON: Model = Model {
 pub const SORTFORMER: Model = Model {
     id: "sortformer-4spk-v2.1-q8_0",
     name: "Sortformer",
+    maker: "NVIDIA",
     about: "Tells up to four people apart in meetings.",
     kind: Kind::Speakers,
     url: "https://huggingface.co/handy-computer/diar_streaming_sortformer_4spk-v2.1-gguf/resolve/main/diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf",

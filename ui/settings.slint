@@ -1,24 +1,22 @@
 import { Theme } from "theme.slint";
 import { Api, Choice, ModelRow, Pair, Swatch } from "api.slint";
-import { Icon, Icons } from "icons.slint";
-import { Btn, Link, DeleteLink, Field, Area, Label, Hint, Heading, Pick, Column, Section, Row, ToggleRow, PickRow, ShortcutRow, FieldRow, KeyRow, Title, Rise, Card, Visual } from "kit.slint";
+import { Icon, Icons, Logo } from "icons.slint";
+import { Btn, BarBtn, Link, DeleteLink, Field, Area, Label, Hint, Pick, Column, Section, Row, ToggleRow, PickRow, ShortcutRow, FieldRow, KeyRow, Rise, Group, Visual } from "kit.slint";
 
 // MARK: modes
 
 component ModeEditor inherits VerticalLayout {
     property <string> kind: Api.get("mode/type", Api.rev);
-    spacing: 10px;
-    padding-top: 20px;
-    HorizontalLayout { alignment: start; Link { text: "‹ All modes"; clicked => { Api.open-mode(""); } } }
-    Field { bare: true; size: 22px; hint: "Name this mode"; init => { self.text = Api.get("mode/name", 0); } edited(t) => { Api.set("mode/name", t); } }
-    HorizontalLayout {
-        alignment: start;
-        spacing: 18px;
-        if Api.get("/activeModeKey", Api.rev) != Api.mode-key: Link { text: "Use this mode by default"; clicked => { Api.set("/activeModeKey", Api.mode-key); } }
-        if Api.get("/activeModeKey", Api.rev) == Api.mode-key: Hint { text: "Your default mode"; }
-        if Api.mode-key != "default": DeleteLink { confirmed => { Api.delete-mode(); } }
+    Group {
+        VerticalLayout {
+            padding: 14px;
+            padding-top: 11px;
+            spacing: 2px;
+            Field { bare: true; size: 22px; hint: "Name this mode"; init => { self.text = Api.get("mode/name", 0); } edited(t) => { Api.set("mode/name", t); } }
+            Hint { text: Api.get("/activeModeKey", Api.rev) == Api.mode-key ? "Used everywhere you haven't chosen another mode." : "Used when you pick it."; }
+        }
     }
-    Rectangle { height: 8px; }
+    Rectangle { height: 14px; }
     Section {
         title: "What you get";
         PickRow {
@@ -31,7 +29,8 @@ component ModeEditor inherits VerticalLayout {
             options: [{ id: "0", label: "Casual" }, { id: "1", label: "Friendly" }, { id: "2", label: "Neutral" }, { id: "3", label: "Formal" }];
         }
         if root.kind == "custom": VerticalLayout {
-            padding-top: 10px;
+            padding: 14px;
+            padding-top: 0px;
             Area { height: 140px; hint: "Tell Tiny Aya what to do with your words"; init => { self.text = Api.get("mode/prompt", 0); } edited(t) => { Api.set("mode/prompt", t); } }
         }
     }
@@ -57,7 +56,9 @@ component ModeEditor inherits VerticalLayout {
             Pick { name: "Add an app"; options: Api.running-apps; hint: "Add an open app"; picked(id) => { Api.add-app(id); } }
         }
         for a in Api.mode-apps: HorizontalLayout {
-            padding-bottom: 6px;
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-bottom: 12px;
             Label { text: a.label; horizontal-stretch: 1; }
             Link { text: "Remove"; clicked => { Api.remove-app(a.id); } }
         }
@@ -66,28 +67,28 @@ component ModeEditor inherits VerticalLayout {
 
 export component ModesPage inherits Column {
     if Api.mode-key == "": VerticalLayout {
-        spacing: 10px;
-        HorizontalLayout {
-            Title { horizontal-stretch: 1; text: "Modes"; about: "What happens to your words. Use a different one for each app or shortcut."; }
-            VerticalLayout { padding-top: 24px; alignment: start; Btn { text: "New mode"; icon: Icons.plus; clicked => { Api.new-mode(); } } }
-        }
-        for m[i] in Api.modes: Rise { order: i + 1; Card {
-            lit: touch.has-hover;
-            accessible-role: button;
-            accessible-label: m.name;
-            accessible-action-default => { Api.open-mode(m.key); }
-            touch := TouchArea { mouse-cursor: pointer; clicked => { Api.open-mode(m.key); } }
-            HorizontalLayout {
-                padding: 16px;
-                spacing: 14px;
-                VerticalLayout { alignment: center; Icon { commands: Icons.sparkles; size: 18px; colour: m.active ? Theme.b : Theme.soft; } }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 3px;
-                    Text { text: m.name; color: Theme.ink; font-size: 14px; font-weight: 600; }
-                    Hint { text: m.about; }
+        spacing: 14px;
+        Rise { Group {
+            clip: true;
+            VerticalLayout {
+                VerticalLayout { padding: 14px; Hint { text: "A mode decides what happens to your words. Use a different one for each app or shortcut."; } }
+                for m[i] in Api.modes: Rectangle {
+                    background: touch.has-hover ? Theme.hover : transparent;
+                    animate background { duration: Theme.quick; }
+                    accessible-role: button;
+                    accessible-label: m.name;
+                    accessible-action-default => { Api.open-mode(m.key); }
+                    touch := TouchArea { clicked => { Api.open-mode(m.key); } }
+                    Row {
+                        title: m.name;
+                        about: m.about;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if m.active: Text { text: "Default"; color: Theme.soft; font-size: 13px; vertical-alignment: center; }
+                            VerticalLayout { alignment: center; Icon { commands: Icons.chevron-right; size: 14px; colour: Theme.soft; } }
+                        }
+                    }
                 }
-                if m.active: Text { text: "Default"; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
             }
         } }
     }
@@ -98,25 +99,36 @@ export component ModesPage inherits Column {
 
 // MARK: words
 
+// What you say on the left, what gets written on the right.
 component Pairs inherits VerticalLayout {
     in property <string> kind;
     in property <[Pair]> pairs;
     in property <string> first;
     in property <string> second;
-    padding-top: 10px;
-    padding-bottom: 12px;
-    spacing: 8px;
-    for p in root.pairs: HorizontalLayout {
-        spacing: 10px;
-        Field { horizontal-stretch: 1; hint: root.first; init => { self.text = p.first; } finished(t) => { if t != p.first { Api.save-pair(root.kind, p.id, t, p.second); } } }
-        Field { horizontal-stretch: 2; hint: root.second; init => { self.text = p.second; } finished(t) => { if t != p.second { Api.save-pair(root.kind, p.id, p.first, t); } } }
-        VerticalLayout { alignment: center; Link { text: "Remove"; clicked => { Api.remove-pair(root.kind, p.id); } } }
+    for p in root.pairs: VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Rectangle { height: 1px; background: Theme.line; }
+        HorizontalLayout {
+            spacing: 14px;
+            Field { bare: true; height: 42px; horizontal-stretch: 1; hint: root.first; init => { self.text = p.first; } finished(t) => { if t != p.first { Api.save-pair(root.kind, p.id, t, p.second); } } }
+            VerticalLayout { alignment: center; Icon { commands: Icons.arrow-right; size: 14px; colour: Theme.soft; } }
+            Field { bare: true; height: 42px; horizontal-stretch: 2; hint: root.second; init => { self.text = p.second; } finished(t) => { if t != p.second { Api.save-pair(root.kind, p.id, p.first, t); } } }
+            VerticalLayout { alignment: center; Link { text: "Remove"; clicked => { Api.remove-pair(root.kind, p.id); } } }
+        }
     }
-    HorizontalLayout {
-        spacing: 10px;
-        a := Field { horizontal-stretch: 1; hint: root.first; accepted => { b.focus(); } }
-        b := Field { horizontal-stretch: 2; hint: root.second; accepted => { root.add(); } }
-        Btn { text: "Add"; enabled: a.text != "" && b.text != ""; clicked => { root.add(); } }
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Rectangle { height: 1px; background: Theme.line; }
+        HorizontalLayout {
+            padding-top: 9px;
+            padding-bottom: 9px;
+            spacing: 8px;
+            a := Field { horizontal-stretch: 1; hint: root.first; accepted => { b.focus(); } }
+            b := Field { horizontal-stretch: 2; hint: root.second; accepted => { root.add(); } }
+            Btn { text: "Add"; enabled: a.text != "" && b.text != ""; clicked => { root.add(); } }
+        }
     }
     function add() {
         if a.text != "" && b.text != "" {
@@ -128,71 +140,185 @@ component Pairs inherits VerticalLayout {
 }
 
 export component WordsPage inherits Column {
-    Title { text: "Words"; about: "Teach Murmur how you spell, and save yourself some typing."; }
     Section {
         title: "Vocabulary";
+        about: "Names and terms Murmur should spell your way.";
+        for w in Api.vocabulary: Row { title: w; Link { text: "Remove"; clicked => { Api.remove-word(w); } } }
         VerticalLayout {
-            padding-bottom: 12px;
-            spacing: 10px;
-            Hint { text: "Names and terms Murmur should spell your way."; }
-            Field { hint: "Add a word, then press Return"; accepted(t) => { if t != "" { Api.add-word(t); self.text = ""; } } }
-            for w in Api.vocabulary: HorizontalLayout {
-                Label { text: w; horizontal-stretch: 1; vertical-alignment: center; }
-                Link { text: "Remove"; clicked => { Api.remove-word(w); } }
+            padding-left: 14px;
+            padding-right: 14px;
+            Rectangle { height: 1px; background: Theme.line; }
+            HorizontalLayout {
+                padding-top: 9px;
+                padding-bottom: 9px;
+                spacing: 8px;
+                word := Field { hint: "Add a word"; accepted => { root.add(); } }
+                Btn { text: "Add"; enabled: word.text != ""; clicked => { root.add(); } }
             }
+        }
+    }
+    function add() {
+        if word.text != "" {
+            Api.add-word(word.text);
+            word.text = "";
         }
     }
     Section {
         order: 1;
         title: "Replacements";
-        Hint { text: "Always swaps one thing for another."; }
+        about: "Always swaps one thing for another.";
         Pairs { kind: "replacement"; pairs: Api.replacements; first: "When it hears"; second: "Write"; }
     }
     Section {
         order: 2;
         title: "Snippets";
-        Hint { text: "Say a short phrase and get a longer text, like your address."; }
+        about: "Say a short phrase and get a longer text, like your address.";
         Pairs { kind: "snippet"; pairs: Api.snippets; first: "When you say"; second: "Insert"; }
     }
 }
 
 // MARK: models
 
-export component ModelLine inherits Row {
+component Tag inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    height: 19px;
+    border-radius: 9.5px;
+    background: Theme.control;
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 8px;
+        spacing: 5px;
+        VerticalLayout { alignment: center; Icon { commands: root.icon; size: 11px; colour: Theme.soft; } }
+        Text { text: root.text; color: Theme.soft; font-size: 11px; font-weight: 500; vertical-alignment: center; }
+    }
+}
+
+// Something that listens or writes: who makes it, what it's for, and whether you have it.
+component Listed inherits VerticalLayout {
+    in property <string> title;
+    in property <string> maker;
+    in property <string> job;
+    in property <string> about;
+    padding-left: 14px;
+    padding-right: 14px;
+    Rectangle { height: 1px; background: Theme.line; }
+    HorizontalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 13px;
+        VerticalLayout { alignment: center; Logo { maker: root.maker; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 7px;
+                Text { text: root.title; color: Theme.ink; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                Text { text: root.maker; color: Theme.soft; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                Tag {
+                    icon: root.job == "cloud" ? Icons.cloud : root.job == "writing" ? Icons.pen-line : root.job == "live" ? Icons.captions : root.job == "speakers" ? Icons.users : Icons.audio-lines;
+                    text: root.job == "cloud" ? "Cloud" : root.job == "writing" ? "Writing" : root.job == "live" ? "Live words" : root.job == "speakers" ? "Speakers" : "Speech to text";
+                }
+            }
+            Hint { text: root.about; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            @children
+        }
+    }
+}
+
+// The tick, and what you can still do with it.
+component Have inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> size;
+    in property <string> undo; // nothing to undo when empty
+    in property <bool> can-undo: true;
+    in property <string> name; // of the model, for screen readers
+    callback undone();
+    spacing: 6px;
+    if root.size != "": Text { text: root.size; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
+    if root.size != "": Rectangle { width: 6px; }
+    VerticalLayout { alignment: center; Icon { commands: Icons.circle-check; size: 16px; colour: Theme.good; } }
+    Text { text: root.text; color: Theme.ink; font-size: 12px; font-weight: 500; vertical-alignment: center; }
+    if root.undo != "": BarBtn {
+        name: "More for " + root.name;
+        icon: Icons.ellipsis;
+        clicked => { menu.show({ x: 0px, y: 38px }); }
+        menu := ContextMenuArea { Menu { MenuItem { title: root.undo; enabled: root.can-undo; activated => { root.undone(); } } } }
+    }
+}
+
+export component ModelLine inherits Listed {
     in property <ModelRow> model;
     in property <bool> setting-up; // no moment to offer deleting it
     title: root.model.name;
-    about: root.model.about + (root.model.borrowed ? " Shared with the original Murmur." : "");
-    HorizontalLayout {
-        spacing: 14px;
-        if root.model.progress >= 0: HorizontalLayout {
-            spacing: 14px;
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 90px; height: 4px; border-radius: 2px; background: Theme.line;
-                    Rectangle { x: 0; width: parent.width * clamp(root.model.progress, 0, 1); height: 4px; border-radius: 2px; background: Theme.ink; }
-                }
+    maker: root.model.maker;
+    job: root.model.job;
+    about: root.model.about;
+    if root.model.progress >= 0: HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 90px; height: 4px; border-radius: 2px; background: Theme.chosen;
+                Rectangle { x: 0; width: parent.width * clamp(root.model.progress, 0, 1); height: 4px; border-radius: 2px; background: Theme.ink; }
             }
-            Text { width: 34px; text: Math.round(root.model.progress * 100) + "%"; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
-            Link { text: "Stop"; clicked => { Api.cancel-download(root.model.id); } }
         }
-        if root.model.progress < 0 && !root.model.installed: Btn { text: "Download " + root.model.size; clicked => { Api.download(root.model.id); } }
-        if root.model.progress < 0 && root.model.installed && !root.model.borrowed && !root.setting-up: DeleteLink { question: "Delete " + root.model.size; confirmed => { Api.delete-model(root.model.id); } }
-        if root.model.installed && (root.model.borrowed || root.setting-up): Text { text: "Ready"; color: Theme.soft; font-size: 12px; }
+        Text { width: 34px; text: Math.round(root.model.progress * 100) + "%"; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
+        Btn { text: "Stop"; name: "Stop downloading " + root.model.name; clicked => { Api.cancel-download(root.model.id); } }
+    }
+    if root.model.progress < 0 && !root.model.installed: HorizontalLayout {
+        spacing: 12px;
+        Text { text: root.model.size; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
+        Btn { text: "Download"; name: "Download " + root.model.name; primary: root.setting-up; clicked => { Api.download(root.model.id); } }
+    }
+    if root.model.progress < 0 && root.model.installed: Have {
+        text: "Installed";
+        name: root.model.name;
+        size: root.model.size;
+        undo: root.setting-up ? "" : root.model.borrowed ? "Shared with the original Murmur" : "Delete " + root.model.name;
+        can-undo: !root.model.borrowed;
+        undone => { Api.delete-model(root.model.id); }
+    }
+}
+
+export component DeepgramLine inherits Listed {
+    in property <bool> setting-up;
+    title: "Nova 3";
+    maker: "Deepgram";
+    job: "cloud";
+    about: root.setting-up ? "Or use the cloud: the most accurate, with your own key." : "The fastest and most accurate. Your recordings go to Deepgram.";
+    if Api.has-key("Deepgram", Api.rev): Have {
+        text: "Connected";
+        name: "Nova 3";
+        undo: root.setting-up ? "" : "Remove your key";
+        undone => { Api.save-key("Deepgram", ""); }
+    }
+    if !Api.has-key("Deepgram", Api.rev): Field {
+        width: 220px;
+        hint: "Paste your key, then Return";
+        secret: true;
+        accepted(t) => { Api.save-key("Deepgram", t); }
     }
 }
 
 export component ModelsPage inherits Column {
-    Title { text: "Models"; about: "What listens to you, in the cloud or on this computer."; }
-    Section {
-        title: "In the cloud";
-        KeyRow { title: "Nova 3 by Deepgram"; about: "The fastest and most accurate. Your recordings go to Deepgram."; key: "Deepgram"; }
+    property <bool> connected: Api.has-key("Deepgram", Api.rev);
+    if root.connected || Api.installed > 0: Section {
+        title: "Ready to use";
+        if root.connected: DeepgramLine { }
+        for m in Api.models: VerticalLayout { if m.installed: ModelLine { model: m; } }
     }
-    Section {
+    if !root.connected || Api.installed < Api.models.length: Section {
         order: 1;
-        title: "On this computer";
-        for m in Api.models: ModelLine { model: m; }
+        title: "Not installed";
+        if !root.connected: DeepgramLine { }
+        for m in Api.models: VerticalLayout { if !m.installed: ModelLine { model: m; } }
     }
     Section {
         order: 2;
@@ -228,8 +354,9 @@ export component PermissionRows inherits VerticalLayout {
 
 /// Your own notes styles: a name, and what the notes should be like.
 component Styles inherits VerticalLayout {
-    padding-top: 4px;
-    padding-bottom: 10px;
+    padding-left: 14px;
+    padding-right: 14px;
+    padding-bottom: 14px;
     spacing: 14px;
     for p in Api.own-templates: VerticalLayout {
         spacing: 6px;
@@ -243,17 +370,18 @@ component Styles inherits VerticalLayout {
     HorizontalLayout { alignment: start; Link { text: "Add your own style"; clicked => { Api.save-pair("style-new", "", "", ""); } } }
 }
 
+// Moves while it's the one you use, or while you point at it.
 component Look inherits Rectangle {
     in property <Choice> look;
     in property <float> offset;
     property <bool> chosen: Api.get("/visualizer", Api.rev) == root.look.id;
-    height: 118px;
-    border-radius: 14px;
-    background: touch.has-hover || root.chosen ? Theme.press : Theme.wash;
-    border-width: root.chosen || focus.has-focus ? 2px : 1px;
-    border-color: root.chosen ? Theme.b : focus.has-focus ? Theme.soft : Theme.line;
+    height: 104px;
+    border-radius: 10px;
+    background: root.chosen ? Theme.chosen : touch.has-hover ? Theme.hover : transparent;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.soft;
     clip: true;
-    animate background, border-color { duration: Theme.quick; }
+    animate background { duration: Theme.quick; }
     accessible-role: radio-button;
     accessible-label: root.look.label;
     accessible-checked: root.chosen;
@@ -266,17 +394,17 @@ component Look inherits Rectangle {
             return reject;
         }
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.choose(); } }
-    Visual { x: 8px; y: 10px; width: parent.width - 16px; height: 72px; look: root.look.id; offset: root.offset; }
-    Text { y: parent.height - 28px; text: root.look.label; color: root.chosen ? Theme.ink : Theme.soft; font-size: 12px; font-weight: root.chosen ? 600 : 500; }
+    touch := TouchArea { clicked => { root.choose(); } }
+    Visual { x: 10px; y: 10px; width: parent.width - 20px; height: 62px; look: root.look.id; offset: root.offset; playing: root.chosen || touch.has-hover; }
+    Text { y: parent.height - 25px; text: root.look.label; color: root.chosen ? Theme.ink : Theme.soft; font-size: 12px; font-weight: 500; }
 }
 
 component Colour inherits Rectangle {
     in property <Swatch> swatch;
     property <bool> chosen: Api.get("/visualizerColour", Api.rev) == root.swatch.id;
-    width: 38px;
-    height: 38px;
-    border-radius: 19px;
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
     border-width: root.chosen || focus.has-focus ? 2px : 0px;
     border-color: root.chosen ? Theme.ink : Theme.soft;
     accessible-role: radio-button;
@@ -291,37 +419,32 @@ component Colour inherits Rectangle {
             return reject;
         }
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.choose(); } }
-    Rectangle {
-        width: root.chosen ? 28px : touch.has-hover ? 32px : 30px;
-        height: self.width;
-        border-radius: self.width / 2;
-        background: @linear-gradient(135deg, root.swatch.a 0%, root.swatch.b 55%, root.swatch.c 100%);
-        animate width { duration: Theme.quick; easing: ease-out; }
-    }
+    TouchArea { clicked => { root.choose(); } }
+    Rectangle { width: 20px; height: 20px; border-radius: 10px; background: @linear-gradient(135deg, root.swatch.a 0%, root.swatch.b 55%, root.swatch.c 100%); }
 }
 
 export component SettingsPage inherits Column {
     property <string> notes: Api.get("/meetings/notes", Api.rev);
-    Title { text: "Settings"; }
     Section {
         title: "Your voice on screen";
-        grid := Rectangle {
-            property <length> wide: (self.width - 20px) / 3;
-            height: Math.ceil(Api.looks.length / 3) * 128px + 4px;
-            for l[i] in Api.looks: Look {
-                x: Math.mod(i, 3) * (grid.wide + 10px);
-                y: Math.floor(i / 3) * 128px;
-                width: grid.wide;
-                look: l;
-                offset: i * 1.7;
+        VerticalLayout {
+            padding: 10px;
+            padding-top: 11px;
+            grid := Rectangle {
+                property <length> wide: (self.width - 12px) / 3;
+                height: Math.ceil(Api.looks.length / 3) * 110px - 6px;
+                for l[i] in Api.looks: Look {
+                    x: Math.mod(i, 3) * (grid.wide + 6px);
+                    y: Math.floor(i / 3) * 110px;
+                    width: grid.wide;
+                    look: l;
+                    offset: i * 1.7;
+                }
             }
         }
-        Row {
-            title: "Colour"; about: "Used by the recorder and the whole window.";
-            HorizontalLayout { spacing: 6px; for s in Api.colours: Colour { swatch: s; } }
-        }
+        Row { title: "Colour"; HorizontalLayout { spacing: 6px; for s in Api.colours: Colour { swatch: s; } } }
         ToggleRow { title: "Show the recorder"; about: "The glass pill while you dictate."; path: "/showRecorder"; }
+        ToggleRow { title: "Small recorder"; about: "Takes up less of your screen, with smaller words."; path: "/smallRecorder"; }
         ToggleRow { title: "Show my words as I speak"; about: "English only. Needs the Nemotron model."; path: "/liveText"; }
     }
     Section {
@@ -359,6 +482,16 @@ export component SettingsPage inherits Column {
         ToggleRow { title: "Open at login"; path: "/launchAtLogin"; }
     }
     Section {
+        title: "Updates";
+        Row {
+            title: "Murmur RS " + Api.version;
+            about: Api.update-status;
+            if !Api.update-ready: Btn { text: "Check now"; clicked => { Api.check-for-update(); } }
+            if Api.update-ready: Btn { text: "Restart"; primary: true; clicked => { Api.restart-to-update(); } }
+        }
+        ToggleRow { title: "Update by itself"; about: "Gets new versions from GitHub and installs them when Murmur starts."; path: "/autoUpdate"; }
+    }
+    Section {
         title: "Meetings";
         PickRow { title: "When I join a call"; about: "Calls in a browser always ask first."; path: "/meetings/detect"; options: [{ id: "ask", label: "Offer to record" }, { id: "record", label: "Record it" }, { id: "off", label: "Do nothing" }]; }
         PickRow { title: "Voice model"; path: "/meetings/voiceModel"; options: Api.voices; }
@@ -382,5 +515,5 @@ export component SettingsPage inherits Column {
         title: "Permissions";
         PermissionRows { }
     }
-    HorizontalLayout { alignment: start; Link { text: "Open the Murmur folder"; clicked => { Api.open-data-folder(); } } }
+    HorizontalLayout { padding-left: 14px; alignment: start; Link { text: "Open the Murmur folder"; clicked => { Api.open-data-folder(); } } }
 }

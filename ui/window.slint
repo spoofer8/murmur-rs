@@ -1,29 +1,22 @@
 import { Theme } from "theme.slint";
 import { Api } from "api.slint";
-import { Btn, Column, Section, KeyRow, Rise, Card, Visual } from "kit.slint";
+import { Btn, BarBtn, Field, Column, Section, KeyRow, Rise, Glass, Press } from "kit.slint";
 import { Icon, Icons } from "icons.slint";
-import { HomePage } from "home.slint";
+import { HomePage, Stage } from "home.slint";
 import { HistoryPage } from "history.slint";
 import { MeetingsPage } from "meetings.slint";
-import { ModesPage, WordsPage, ModelsPage, SettingsPage, PermissionRows, ModelLine } from "settings.slint";
+import { ModesPage, WordsPage, ModelsPage, SettingsPage, PermissionRows, ModelLine, DeepgramLine } from "settings.slint";
 
 component Welcome inherits Column {
-    VerticalLayout {
-        padding-top: 30px;
-        padding-bottom: 20px;
-        spacing: 8px;
-        Rise { Visual { height: 100px; } }
-        Rise { order: 1; Text { text: "Speak instead of typing."; color: Theme.ink; font-size: 30px; font-weight: 700; horizontal-alignment: center; } }
-        Rise { order: 2; Text { text: "Hold " + Api.pretty(Api.get("/pushToTalk", Api.rev)) + " in any app, talk, and let go. Your words appear where you're typing."; color: Theme.soft; font-size: 14px; wrap: word-wrap; horizontal-alignment: center; } }
-    }
-    Section { order: 3; title: "What Murmur needs"; PermissionRows { } }
+    above: 4px;
+    Section { title: "What Murmur needs"; PermissionRows { } }
     Section {
-        order: 4;
+        order: 1;
         title: "Choose how it listens";
         for m[i] in Api.models: VerticalLayout { if i == 0: ModelLine { model: m; setting-up: true; } }
-        KeyRow { title: "Nova 3 by Deepgram"; about: "Or use the cloud: the most accurate, with your own key."; key: "Deepgram"; }
+        DeepgramLine { setting-up: true; }
     }
-    Rise { order: 5; HorizontalLayout { alignment: center; Btn { primary: true; text: "Start using Murmur"; clicked => { Api.set("/onboarded", "true"); } } } }
+    Rise { order: 2; HorizontalLayout { alignment: center; Btn { primary: true; text: "Start using Murmur"; clicked => { Api.set("/onboarded", "true"); } } } }
 }
 
 component NavItem inherits Rectangle {
@@ -33,11 +26,11 @@ component NavItem inherits Rectangle {
     in property <bool> narrow;
     in property <bool> live;
     callback clicked();
-    height: 38px;
-    border-radius: 11px;
-    background: touch.has-hover && !root.current ? Theme.wash : transparent;
+    height: 32px;
+    border-radius: 9px;
+    background: touch.has-hover && !root.current ? Theme.hover : transparent;
     border-width: focus.has-focus ? 2px : 0px;
-    border-color: Theme.b;
+    border-color: Theme.soft;
     animate background { duration: Theme.quick; }
     accessible-role: tab;
     accessible-label: root.text;
@@ -50,19 +43,12 @@ component NavItem inherits Rectangle {
             return reject;
         }
     }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    Icon { x: root.narrow ? (parent.width - self.width) / 2 : 12px; commands: root.icon; size: 17px; colour: root.current ? Theme.b : Theme.soft; animate colour { duration: Theme.quick; } }
-    if !root.narrow: Text {
-        x: 40px;
-        text: root.text;
-        color: root.current || touch.has-hover ? Theme.ink : Theme.soft;
-        font-size: 13px;
-        font-weight: root.current ? 600 : 500;
-        animate color { duration: Theme.quick; }
-    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Icon { x: root.narrow ? (parent.width - self.width) / 2 : 10px; commands: root.icon; size: 16px; colour: root.current ? Theme.ink : Theme.soft; animate colour { duration: Theme.quick; } }
+    if !root.narrow: Text { x: 36px; text: root.text; color: Theme.ink; font-size: 13px; font-weight: root.current ? 600 : 400; }
     // Recording right now.
     if root.live: Rectangle {
-        x: parent.width - 18px; width: 8px; height: 8px; border-radius: 4px; background: Theme.alarm;
+        x: parent.width - 17px; width: 7px; height: 7px; border-radius: 3.5px; background: Theme.alarm;
         opacity: Theme.still ? 1 : 0.55 + 0.45 * sin(animation-tick() / 1ms * 0.2deg);
     }
 }
@@ -71,71 +57,169 @@ export component MainWindow inherits Window {
     title: "Murmur";
     background: transparent;
     default-font-size: 13px;
-    preferred-width: 980px;
-    preferred-height: 720px;
+    preferred-width: 940px;
+    preferred-height: 700px;
     min-width: 620px;
     min-height: 460px;
     property <bool> ready: Api.get("/onboarded", Api.rev) == "true";
     property <bool> narrow: root.width < 780px;
-    property <length> top: Api.mac ? 52px : 10px; // room for the window's buttons
+    property <length> edge: root.ready ? (root.narrow ? 86px : 208px) : 0px; // where the page starts
+    property <length> bar: Api.mac || root.ready ? 52px : 12px; // the toolbar's height
+    property <bool> inside: (Api.page == "meetings" && Api.meeting-id != "") || (Api.page == "modes" && Api.mode-key != "");
+    property <bool> searches: root.ready && !root.inside && (Api.page == "history" || Api.page == "meetings");
     property <[{ id: string, label: string, icon: string }]> pages: [
         { id: "home", label: "Home", icon: Icons.house },
         { id: "history", label: "History", icon: Icons.history },
         { id: "meetings", label: "Meetings", icon: Icons.users },
-        { id: "modes", label: "Modes", icon: Icons.sparkles },
+        { id: "modes", label: "Modes", icon: Icons.sliders-horizontal },
         { id: "words", label: "Words", icon: Icons.book-open },
         { id: "models", label: "Models", icon: Icons.cpu },
         { id: "settings", label: "Settings", icon: Icons.settings },
     ];
+    property <int> at: Api.page == "home" ? 0 : Api.page == "history" ? 1 : Api.page == "meetings" ? 2 : Api.page == "modes" ? 3 : Api.page == "words" ? 4 : Api.page == "models" ? 5 : 6;
+    // Two groups, and Settings on its own at the bottom.
+    pure function row-at(i: int) -> length {
+        return i == 6 ? side.height - 40px : (Api.mac ? 50px : 10px) + i * 34px + (i > 2 ? 16px : 0px);
+    }
 
-    Rectangle {
-        // A tint so words stay readable whatever is behind the window, and a breath of your colours.
-        Image { x: 0px; y: 0px; width: 100%; height: 100%; image-fit: fill; source: Api.glow("window", root.width / 1px, root.height / 1px, Theme.dark, Theme.b); }
+    if !Api.mac: Rectangle { background: Theme.dark ? #1c1c1e40 : #f6f6f740; }
 
-        if root.ready: side := Card {
-            x: 8px;
-            y: 8px;
-            width: root.narrow ? 78px : 198px;
-            height: root.height - 16px;
-            animate width { duration: Theme.move; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-            // One highlight that slides to the page you choose.
-            Rectangle {
-                property <int> at: Api.page == "home" ? 0 : Api.page == "history" ? 1 : Api.page == "meetings" ? 2 : Api.page == "modes" ? 3 : Api.page == "words" ? 4 : Api.page == "models" ? 5 : 6;
-                x: 8px;
-                y: root.top + self.at * 42px;
-                width: parent.width - 16px;
-                height: 38px;
-                border-radius: 11px;
-                background: Theme.press;
-                animate y { duration: Theme.move; easing: cubic-bezier(0.23, 1, 0.32, 1); }
-                Rectangle { x: 0; width: 3px; height: 16px; border-radius: 1.5px; background: Theme.accent; }
-            }
-            for p[i] in root.pages: NavItem {
-                x: 8px;
-                y: root.top + i * 42px;
-                width: parent.width - 16px;
-                text: p.label;
-                icon: p.icon;
-                narrow: root.narrow;
-                current: Api.page == p.id;
-                live: p.id == "meetings" && Api.recording;
-                clicked => { Api.open-page(p.id); }
-            }
-        }
+    side := Glass {
+        pane: "side";
+        there: root.ready;
+        x: 8px;
+        y: 8px;
+        width: (root.narrow ? 86px : 208px) - 8px;
+        height: root.height - 16px;
+        border-radius: 18px;
+        // One highlight that slides to the page you choose.
         Rectangle {
-            property <length> edge: root.ready ? (root.narrow ? 86px : 206px) : 0px;
-            x: self.edge;
-            y: root.ready ? (Api.mac ? 10px : 0px) : root.top - 10px;
-            width: root.width - self.edge;
-            height: root.height - self.y;
-            if !root.ready: Welcome { width: 100%; height: 100%; }
-            if root.ready && Api.page == "home": HomePage { width: 100%; height: 100%; }
-            if root.ready && Api.page == "history": HistoryPage { width: 100%; height: 100%; }
-            if root.ready && Api.page == "meetings": MeetingsPage { width: 100%; height: 100%; }
-            if root.ready && Api.page == "modes": ModesPage { width: 100%; height: 100%; }
-            if root.ready && Api.page == "words": WordsPage { width: 100%; height: 100%; }
-            if root.ready && Api.page == "models": ModelsPage { width: 100%; height: 100%; }
-            if root.ready && Api.page == "settings": SettingsPage { width: 100%; height: 100%; }
+            x: 8px;
+            y: root.row-at(root.at);
+            width: parent.width - 16px;
+            height: 32px;
+            border-radius: 9px;
+            background: Theme.chosen;
+            animate y { duration: Theme.move; easing: cubic-bezier(0.23, 1, 0.32, 1); }
         }
+        for p[i] in root.pages: NavItem {
+            x: 8px;
+            y: root.row-at(i);
+            width: parent.width - 16px;
+            text: p.label;
+            icon: p.icon;
+            narrow: root.narrow;
+            current: Api.page == p.id;
+            live: p.id == "meetings" && Api.recording;
+            clicked => { Api.open-page(p.id); }
+        }
+    }
+
+    // MARK: the toolbar
+    // The page's name, and the way back when you're inside something.
+    back := Glass {
+        pane: "back";
+        there: root.ready;
+        x: root.edge + 22px; y: 8px;
+        width: name.preferred-width + (root.inside ? 48px : 28px);
+        height: 36px;
+        name := Text {
+            x: root.inside ? 32px : 14px;
+            visible: back.there;
+            text: root.pages[root.at].label;
+            color: Theme.ink;
+            font-size: 15px;
+            font-weight: 600;
+        }
+        if root.ready && root.inside: Press {
+            width: parent.width;
+            height: parent.height;
+            border-radius: 18px;
+            name: "Back";
+            background: self.pressed ? Theme.chosen : self.hover ? Theme.hover : transparent;
+            border-width: self.focused ? 2px : 0px;
+            border-color: Theme.soft;
+            clicked => { if Api.page == "modes" { Api.open-mode(""); } else { Api.open-meeting(""); } }
+            Icon { x: 10px; commands: Icons.chevron-left; size: 16px; }
+        }
+    }
+    find := Glass {
+        pane: "search";
+        there: root.searches;
+        x: tools.x - self.width - 8px; y: 8px;
+        width: root.narrow ? 170px : 220px;
+        height: 36px;
+        if find.there: Icon { x: 13px; commands: Icons.search; size: 15px; colour: Theme.soft; }
+        // Made afresh for each page, as the search is.
+        for p in find.there ? [Api.page] : []: Field { x: 37px; width: parent.width - 50px; bare: true; size: 13px; height: 36px; hint: "Search"; edited(t) => { Api.search(t); } }
+    }
+    tools := Glass {
+        pane: "tools";
+        there: items.preferred-width > 0px;
+        x: root.width - self.width - 22px; y: 8px;
+        width: items.preferred-width;
+        height: 36px;
+        items := HorizontalLayout {
+            width: self.preferred-width;
+            if root.searches: BarBtn { name: Api.page == "history" ? "Transcribe a file" : "Add a recording"; icon: Icons.file-audio; text: root.narrow ? "" : self.name; clicked => { Api.open-file(); } }
+            if root.searches && Api.page == "meetings" && !Api.recording: BarBtn { name: "Record"; filled: true; tint: Theme.alarm; text: self.name; clicked => { Api.record(""); } }
+            if root.ready && Api.page == "modes" && !root.inside: BarBtn { name: "New mode"; icon: Icons.plus; clicked => { Api.new-mode(); } }
+            if root.ready && Api.page == "modes" && root.inside && (Api.mode-key != "default" || Api.get("/activeModeKey", Api.rev) != Api.mode-key): BarBtn {
+                name: "More";
+                icon: Icons.ellipsis;
+                clicked => { mode-menu.show({ x: 0px, y: 42px }); }
+                mode-menu := ContextMenuArea {
+                    Menu {
+                        if Api.get("/activeModeKey", Api.rev) != Api.mode-key: MenuItem { title: "Use by default"; activated => { Api.set("/activeModeKey", Api.mode-key); } }
+                        if Api.mode-key != "default": Menu {
+                            title: "Delete";
+                            MenuItem { title: "Delete this mode"; activated => { Api.delete-mode(); } }
+                        }
+                    }
+                }
+            }
+            if root.ready && Api.page == "meetings" && root.inside && Api.working-id != Api.meeting-id: HorizontalLayout {
+                BarBtn { name: Api.playing == Api.meeting-id ? "Stop playing" : "Play"; icon: Api.playing == Api.meeting-id ? Icons.circle-stop : Icons.play; clicked => { Api.play-meeting(0); } }
+                BarBtn { name: "Copy"; icon: Icons.copy; clicked => { Api.copy-meeting(Api.tab == "transcript" ? "transcript" : "notes"); } }
+                BarBtn {
+                    name: "More";
+                    icon: Icons.ellipsis;
+                    clicked => { meeting-menu.show({ x: 0px, y: 42px }); }
+                    meeting-menu := ContextMenuArea {
+                        Menu {
+                            if Api.has-key("Notion", Api.rev): MenuItem { title: "Send to Notion"; activated => { Api.send-to-notion(); } }
+                            MenuItem { title: "Transcribe again"; activated => { Api.transcribe-again(); } }
+                            Menu {
+                                title: "Delete";
+                                MenuItem { title: "Delete this meeting"; activated => { Api.delete-meeting(); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: the page
+    stage := Stage {
+        there: !root.ready || Api.page == "home";
+        x: root.edge;
+        y: root.bar;
+        width: root.width - root.edge;
+    }
+    Rectangle {
+        x: root.edge;
+        y: root.bar + (stage.there ? stage.height : 0px);
+        width: root.width - root.edge;
+        height: root.height - self.y;
+        clip: true;
+        if !root.ready: Welcome { width: 100%; height: 100%; }
+        if root.ready && Api.page == "home": HomePage { width: 100%; height: 100%; }
+        if root.ready && Api.page == "history": HistoryPage { width: 100%; height: 100%; }
+        if root.ready && Api.page == "meetings": MeetingsPage { width: 100%; height: 100%; }
+        if root.ready && Api.page == "modes": ModesPage { width: 100%; height: 100%; }
+        if root.ready && Api.page == "words": WordsPage { width: 100%; height: 100%; }
+        if root.ready && Api.page == "models": ModelsPage { width: 100%; height: 100%; }
+        if root.ready && Api.page == "settings": SettingsPage { width: 100%; height: 100%; }
     }
 }
