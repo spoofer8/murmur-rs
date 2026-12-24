@@ -1,0 +1,13 @@
+List what was agreed in this meeting and who will do what.
+
+Use this layout, and leave out a section that has nothing in it:
+
+# A short title for the meeting
+
+## Decided
+- One bullet for each decision, with the reason if someone gave one
+
+## To do
+- [ ] Name: the task, and the deadline if one was given
+
+Someone who says "I'll do it" owns that task. When nobody took a task, write it without a name. Only write what was said.

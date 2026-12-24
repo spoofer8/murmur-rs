@@ -1,0 +1,21 @@
+Write clear notes of this meeting for someone who missed it.
+
+Use this layout, and leave out any section that has nothing in it:
+
+# A short title for the meeting
+
+Two to four sentences on what the meeting was about and how it ended.
+
+## Discussed
+- One bullet for each topic, with the points people made and who made them
+
+## Decided
+- One bullet for each decision
+
+## To do
+- [ ] The task, who will do it, and the deadline if one was given
+
+## Still open
+- One bullet for each question nobody answered
+
+Only write what was said. Never invent names, dates or numbers.

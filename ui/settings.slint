@@ -1,0 +1,386 @@
+import { Theme } from "theme.slint";
+import { Api, Choice, ModelRow, Pair, Swatch } from "api.slint";
+import { Icon, Icons } from "icons.slint";
+import { Btn, Link, DeleteLink, Field, Area, Label, Hint, Heading, Pick, Column, Section, Row, ToggleRow, PickRow, ShortcutRow, FieldRow, KeyRow, Title, Rise, Card, Visual } from "kit.slint";
+
+// MARK: modes
+
+component ModeEditor inherits VerticalLayout {
+    property <string> kind: Api.get("mode/type", Api.rev);
+    spacing: 10px;
+    padding-top: 20px;
+    HorizontalLayout { alignment: start; Link { text: "‹ All modes"; clicked => { Api.open-mode(""); } } }
+    Field { bare: true; size: 22px; hint: "Name this mode"; init => { self.text = Api.get("mode/name", 0); } edited(t) => { Api.set("mode/name", t); } }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 18px;
+        if Api.get("/activeModeKey", Api.rev) != Api.mode-key: Link { text: "Use this mode by default"; clicked => { Api.set("/activeModeKey", Api.mode-key); } }
+        if Api.get("/activeModeKey", Api.rev) == Api.mode-key: Hint { text: "Your default mode"; }
+        if Api.mode-key != "default": DeleteLink { confirmed => { Api.delete-mode(); } }
+    }
+    Rectangle { height: 8px; }
+    Section {
+        title: "What you get";
+        PickRow {
+            title: "Style"; path: "mode/type";
+            about: root.kind == "voice" ? "Your exact words, with punctuation. The fastest." : "Tiny Aya tidies what you said.";
+            options: [{ id: "voice", label: "Exactly what I said" }, { id: "message", label: "Message" }, { id: "mail", label: "Email" }, { id: "note", label: "Note" }, { id: "super", label: "Adapts to the app" }, { id: "custom", label: "My own instructions" }];
+        }
+        if root.kind == "message" || root.kind == "mail" || root.kind == "note": PickRow {
+            title: "Tone"; path: "mode/tone";
+            options: [{ id: "0", label: "Casual" }, { id: "1", label: "Friendly" }, { id: "2", label: "Neutral" }, { id: "3", label: "Formal" }];
+        }
+        if root.kind == "custom": VerticalLayout {
+            padding-top: 10px;
+            Area { height: 140px; hint: "Tell Tiny Aya what to do with your words"; init => { self.text = Api.get("mode/prompt", 0); } edited(t) => { Api.set("mode/prompt", t); } }
+        }
+    }
+    Section {
+        title: "Listening";
+        PickRow { title: "Voice model"; path: "mode/voiceModelID"; options: Api.voices; }
+        PickRow { title: "You speak"; path: "mode/language"; options: Api.languages; }
+        if root.kind != "voice": PickRow { title: "Write it in"; about: "Translates as you dictate."; path: "mode/translateTo"; options: Api.targets; }
+        ToggleRow { title: "Listen to the computer instead"; about: "Transcribes what's playing, not your microphone."; path: "mode/useSystemAudio"; }
+        ToggleRow { title: "Fit the sentence around it"; about: "Starts with a small letter when you're mid-sentence."; path: "mode/autocapitalizeInsert"; }
+    }
+    if root.kind == "super" || root.kind == "custom": Section {
+        title: "What Tiny Aya can see";
+        ToggleRow { title: "The app you're in"; path: "mode/contextFromActiveApplication"; }
+        ToggleRow { title: "Text you've selected"; path: "mode/contextFromSelection"; }
+        ToggleRow { title: "Your clipboard"; path: "mode/contextFromClipboard"; }
+    }
+    Section {
+        title: "When to use it";
+        ShortcutRow { title: "Shortcut"; about: "Dictates with this mode from anywhere."; path: "/modeShortcuts/" + Api.mode-key; }
+        Row {
+            title: "Switch to it in these apps";
+            Pick { name: "Add an app"; options: Api.running-apps; hint: "Add an open app"; picked(id) => { Api.add-app(id); } }
+        }
+        for a in Api.mode-apps: HorizontalLayout {
+            padding-bottom: 6px;
+            Label { text: a.label; horizontal-stretch: 1; }
+            Link { text: "Remove"; clicked => { Api.remove-app(a.id); } }
+        }
+    }
+}
+
+export component ModesPage inherits Column {
+    if Api.mode-key == "": VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            Title { horizontal-stretch: 1; text: "Modes"; about: "What happens to your words. Use a different one for each app or shortcut."; }
+            VerticalLayout { padding-top: 24px; alignment: start; Btn { text: "New mode"; icon: Icons.plus; clicked => { Api.new-mode(); } } }
+        }
+        for m[i] in Api.modes: Rise { order: i + 1; Card {
+            lit: touch.has-hover;
+            accessible-role: button;
+            accessible-label: m.name;
+            accessible-action-default => { Api.open-mode(m.key); }
+            touch := TouchArea { mouse-cursor: pointer; clicked => { Api.open-mode(m.key); } }
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 14px;
+                VerticalLayout { alignment: center; Icon { commands: Icons.sparkles; size: 18px; colour: m.active ? Theme.b : Theme.soft; } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    Text { text: m.name; color: Theme.ink; font-size: 14px; font-weight: 600; }
+                    Hint { text: m.about; }
+                }
+                if m.active: Text { text: "Default"; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
+            }
+        } }
+    }
+    for key in [Api.mode-key]: VerticalLayout {
+        if key != "": ModeEditor { }
+    }
+}
+
+// MARK: words
+
+component Pairs inherits VerticalLayout {
+    in property <string> kind;
+    in property <[Pair]> pairs;
+    in property <string> first;
+    in property <string> second;
+    padding-top: 10px;
+    padding-bottom: 12px;
+    spacing: 8px;
+    for p in root.pairs: HorizontalLayout {
+        spacing: 10px;
+        Field { horizontal-stretch: 1; hint: root.first; init => { self.text = p.first; } finished(t) => { if t != p.first { Api.save-pair(root.kind, p.id, t, p.second); } } }
+        Field { horizontal-stretch: 2; hint: root.second; init => { self.text = p.second; } finished(t) => { if t != p.second { Api.save-pair(root.kind, p.id, p.first, t); } } }
+        VerticalLayout { alignment: center; Link { text: "Remove"; clicked => { Api.remove-pair(root.kind, p.id); } } }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        a := Field { horizontal-stretch: 1; hint: root.first; accepted => { b.focus(); } }
+        b := Field { horizontal-stretch: 2; hint: root.second; accepted => { root.add(); } }
+        Btn { text: "Add"; enabled: a.text != "" && b.text != ""; clicked => { root.add(); } }
+    }
+    function add() {
+        if a.text != "" && b.text != "" {
+            Api.save-pair(root.kind, "", a.text, b.text);
+            a.text = "";
+            b.text = "";
+        }
+    }
+}
+
+export component WordsPage inherits Column {
+    Title { text: "Words"; about: "Teach Murmur how you spell, and save yourself some typing."; }
+    Section {
+        title: "Vocabulary";
+        VerticalLayout {
+            padding-bottom: 12px;
+            spacing: 10px;
+            Hint { text: "Names and terms Murmur should spell your way."; }
+            Field { hint: "Add a word, then press Return"; accepted(t) => { if t != "" { Api.add-word(t); self.text = ""; } } }
+            for w in Api.vocabulary: HorizontalLayout {
+                Label { text: w; horizontal-stretch: 1; vertical-alignment: center; }
+                Link { text: "Remove"; clicked => { Api.remove-word(w); } }
+            }
+        }
+    }
+    Section {
+        order: 1;
+        title: "Replacements";
+        Hint { text: "Always swaps one thing for another."; }
+        Pairs { kind: "replacement"; pairs: Api.replacements; first: "When it hears"; second: "Write"; }
+    }
+    Section {
+        order: 2;
+        title: "Snippets";
+        Hint { text: "Say a short phrase and get a longer text, like your address."; }
+        Pairs { kind: "snippet"; pairs: Api.snippets; first: "When you say"; second: "Insert"; }
+    }
+}
+
+// MARK: models
+
+export component ModelLine inherits Row {
+    in property <ModelRow> model;
+    in property <bool> setting-up; // no moment to offer deleting it
+    title: root.model.name;
+    about: root.model.about + (root.model.borrowed ? " Shared with the original Murmur." : "");
+    HorizontalLayout {
+        spacing: 14px;
+        if root.model.progress >= 0: HorizontalLayout {
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 90px; height: 4px; border-radius: 2px; background: Theme.line;
+                    Rectangle { x: 0; width: parent.width * clamp(root.model.progress, 0, 1); height: 4px; border-radius: 2px; background: Theme.ink; }
+                }
+            }
+            Text { width: 34px; text: Math.round(root.model.progress * 100) + "%"; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
+            Link { text: "Stop"; clicked => { Api.cancel-download(root.model.id); } }
+        }
+        if root.model.progress < 0 && !root.model.installed: Btn { text: "Download " + root.model.size; clicked => { Api.download(root.model.id); } }
+        if root.model.progress < 0 && root.model.installed && !root.model.borrowed && !root.setting-up: DeleteLink { question: "Delete " + root.model.size; confirmed => { Api.delete-model(root.model.id); } }
+        if root.model.installed && (root.model.borrowed || root.setting-up): Text { text: "Ready"; color: Theme.soft; font-size: 12px; }
+    }
+}
+
+export component ModelsPage inherits Column {
+    Title { text: "Models"; about: "What listens to you, in the cloud or on this computer."; }
+    Section {
+        title: "In the cloud";
+        KeyRow { title: "Nova 3 by Deepgram"; about: "The fastest and most accurate. Your recordings go to Deepgram."; key: "Deepgram"; }
+    }
+    Section {
+        order: 1;
+        title: "On this computer";
+        for m in Api.models: ModelLine { model: m; }
+    }
+    Section {
+        order: 2;
+        title: "Memory";
+        PickRow {
+            title: "Free models when idle"; about: "They load again while you speak."; path: "/unloadAfterSeconds";
+            options: [{ id: "60", label: "After 1 minute" }, { id: "300", label: "After 5 minutes" }, { id: "1800", label: "After 30 minutes" }, { id: "0", label: "Never" }];
+        }
+        if !Api.mac: ToggleRow { title: "Free them while a game is full screen"; path: "/gameMode"; }
+    }
+}
+
+// MARK: settings
+
+export component PermissionRows inherits VerticalLayout {
+    Row {
+        title: "Microphone"; about: "To hear you.";
+        if Api.microphone-allowed: Hint { text: "Allowed"; }
+        if !Api.microphone-allowed: Btn { text: "Allow"; clicked => { Api.allow("microphone"); } }
+    }
+    if Api.mac: Row {
+        title: "Accessibility"; about: "For the shortcut, and to type into other apps.";
+        if Api.typing-allowed: Hint { text: "Allowed"; }
+        if !Api.typing-allowed: Btn { text: "Allow"; clicked => { Api.allow("typing"); } }
+    }
+    if Api.mac: Row {
+        title: "System audio"; about: "To record the other people in a meeting.";
+        if Api.calls-allowed: Hint { text: "Allowed"; }
+        if !Api.calls-allowed: Btn { text: "Allow"; clicked => { Api.allow("calls"); } }
+    }
+    Timer { interval: 1s; running: true; triggered => { Api.check-permissions(); } }
+}
+
+/// Your own notes styles: a name, and what the notes should be like.
+component Styles inherits VerticalLayout {
+    padding-top: 4px;
+    padding-bottom: 10px;
+    spacing: 14px;
+    for p in Api.own-templates: VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 14px;
+            Field { hint: "Name this style"; init => { self.text = p.first; } finished(t) => { if t != "" && t != p.first { Api.save-pair("style-name", p.id, t, ""); } } }
+            VerticalLayout { alignment: center; DeleteLink { confirmed => { Api.remove-pair("style", p.id); } } }
+        }
+        Area { height: 130px; hint: "What should these notes be like?"; init => { self.text = p.second; } edited(t) => { if t != "" { Api.save-pair("style-prompt", p.id, "", t); } } }
+    }
+    HorizontalLayout { alignment: start; Link { text: "Add your own style"; clicked => { Api.save-pair("style-new", "", "", ""); } } }
+}
+
+component Look inherits Rectangle {
+    in property <Choice> look;
+    in property <float> offset;
+    property <bool> chosen: Api.get("/visualizer", Api.rev) == root.look.id;
+    height: 118px;
+    border-radius: 14px;
+    background: touch.has-hover || root.chosen ? Theme.press : Theme.wash;
+    border-width: root.chosen || focus.has-focus ? 2px : 1px;
+    border-color: root.chosen ? Theme.b : focus.has-focus ? Theme.soft : Theme.line;
+    clip: true;
+    animate background, border-color { duration: Theme.quick; }
+    accessible-role: radio-button;
+    accessible-label: root.look.label;
+    accessible-checked: root.chosen;
+    accessible-action-default => { root.choose(); }
+    function choose() { Api.set("/visualizer", root.look.id); }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return { root.choose(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.choose(); } }
+    Visual { x: 8px; y: 10px; width: parent.width - 16px; height: 72px; look: root.look.id; offset: root.offset; }
+    Text { y: parent.height - 28px; text: root.look.label; color: root.chosen ? Theme.ink : Theme.soft; font-size: 12px; font-weight: root.chosen ? 600 : 500; }
+}
+
+component Colour inherits Rectangle {
+    in property <Swatch> swatch;
+    property <bool> chosen: Api.get("/visualizerColour", Api.rev) == root.swatch.id;
+    width: 38px;
+    height: 38px;
+    border-radius: 19px;
+    border-width: root.chosen || focus.has-focus ? 2px : 0px;
+    border-color: root.chosen ? Theme.ink : Theme.soft;
+    accessible-role: radio-button;
+    accessible-label: root.swatch.label;
+    accessible-checked: root.chosen;
+    accessible-action-default => { root.choose(); }
+    function choose() { Api.set("/visualizerColour", root.swatch.id); }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return { root.choose(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.choose(); } }
+    Rectangle {
+        width: root.chosen ? 28px : touch.has-hover ? 32px : 30px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: @linear-gradient(135deg, root.swatch.a 0%, root.swatch.b 55%, root.swatch.c 100%);
+        animate width { duration: Theme.quick; easing: ease-out; }
+    }
+}
+
+export component SettingsPage inherits Column {
+    property <string> notes: Api.get("/meetings/notes", Api.rev);
+    Title { text: "Settings"; }
+    Section {
+        title: "Your voice on screen";
+        grid := Rectangle {
+            property <length> wide: (self.width - 20px) / 3;
+            height: Math.ceil(Api.looks.length / 3) * 128px + 4px;
+            for l[i] in Api.looks: Look {
+                x: Math.mod(i, 3) * (grid.wide + 10px);
+                y: Math.floor(i / 3) * 128px;
+                width: grid.wide;
+                look: l;
+                offset: i * 1.7;
+            }
+        }
+        Row {
+            title: "Colour"; about: "Used by the recorder and the whole window.";
+            HorizontalLayout { spacing: 6px; for s in Api.colours: Colour { swatch: s; } }
+        }
+        ToggleRow { title: "Show the recorder"; about: "The glass pill while you dictate."; path: "/showRecorder"; }
+        ToggleRow { title: "Show my words as I speak"; about: "English only. Needs the Nemotron model."; path: "/liveText"; }
+    }
+    Section {
+        order: 1;
+        title: "Shortcuts";
+        PickRow {
+            title: "Hold to talk"; about: "Hold it, speak, let go."; path: "/pushToTalk";
+            options: Api.mac
+                ? [{ id: "RightCmd", label: "Right ⌘" }, { id: "RightAlt", label: "Right ⌥" }, { id: "RightCtrl", label: "Right ⌃" }, { id: "RightShift", label: "Right ⇧" }, { id: "", label: "Off" }]
+                : [{ id: "RightCtrl", label: "Right Ctrl" }, { id: "RightAlt", label: "Right Alt" }, { id: "RightShift", label: "Right Shift" }, { id: "", label: "Off" }];
+        }
+        ShortcutRow { title: "Start and stop"; path: "/shortcutToggle"; }
+        ShortcutRow { title: "Edit by voice"; about: "Select text, press it, and say what to change."; path: "/shortcutEdit"; }
+        ShortcutRow { title: "Paste the last dictation"; path: "/shortcutPasteLast"; }
+        ShortcutRow { title: "Undo the last dictation"; path: "/shortcutUndoLast"; }
+    }
+    Section {
+        order: 2;
+        title: "Dictation";
+        PickRow { title: "Microphone"; path: "/microphone"; options: Api.microphones; }
+        ToggleRow { title: "Paste for me"; about: "Off: your words wait on the clipboard."; path: "/pasteResult"; }
+        ToggleRow { title: "Keep what was on my clipboard"; path: "/keepClipboard"; }
+        ToggleRow { title: "Hold Shift to send"; about: "Presses Return after pasting if you're holding Shift."; path: "/holdShiftAutoSend"; }
+        ToggleRow { title: "Voice commands"; about: "Say “new line”, “new paragraph” or “scratch that”."; path: "/voiceCommands"; }
+        ToggleRow { title: "Learn from my corrections"; about: "Offers to add a name you retype to your vocabulary."; path: "/learnCorrections"; }
+        ToggleRow { title: "Cut out silence"; path: "/silenceRemoval"; }
+        ToggleRow { title: "Even out the volume"; path: "/dynamicNormalization"; }
+    }
+    Section {
+        order: 3;
+        title: "Sound and start-up";
+        PickRow { title: "Appearance"; path: "/theme"; options: [{ id: "system", label: "Match the system" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }]; }
+        ToggleRow { title: "Sounds"; path: "/sounds"; }
+        PickRow { title: "Music while I dictate"; path: "/playbackWhileRecording"; options: [{ id: "keep", label: "Leave it alone" }, { id: "lower", label: "Turn it down" }, { id: "mute", label: "Mute it" }]; }
+        ToggleRow { title: "Open at login"; path: "/launchAtLogin"; }
+    }
+    Section {
+        title: "Meetings";
+        PickRow { title: "When I join a call"; about: "Calls in a browser always ask first."; path: "/meetings/detect"; options: [{ id: "ask", label: "Offer to record" }, { id: "record", label: "Record it" }, { id: "off", label: "Do nothing" }]; }
+        PickRow { title: "Voice model"; path: "/meetings/voiceModel"; options: Api.voices; }
+        PickRow { title: "Language"; path: "/meetings/language"; options: Api.languages; }
+        ToggleRow { title: "Tell speakers apart"; about: "Needs the Sortformer model."; path: "/meetings/identifySpeakers"; }
+        ToggleRow { title: "Remove echo"; about: "For calls through your speakers."; path: "/meetings/cancelEcho"; }
+        ToggleRow { title: "Show what's being said"; about: "During the meeting, on the Meetings page. Needs the Parakeet model."; path: "/meetings/liveTranscript"; }
+        PickRow { title: "Notes written by"; path: "/meetings/notes"; options: [{ id: "aya", label: "Tiny Aya, on this computer" }, { id: "claude", label: "Claude, with your login" }, { id: "openai", label: "Another server" }, { id: "none", label: "Nobody" }]; }
+        if root.notes == "openai": VerticalLayout {
+            FieldRow { title: "Server address"; path: "/meetings/openaiEndpoint"; hint: "http://localhost:11434/v1"; }
+            FieldRow { title: "Model"; path: "/meetings/openaiModel"; hint: "Model name"; }
+            KeyRow { title: "Key"; about: "If the server needs one."; key: "OpenAI"; }
+        }
+        if root.notes != "none": PickRow { title: "Notes style"; path: "/meetings/template"; options: Api.templates; }
+        if root.notes != "none": Styles { }
+        if root.notes != "none": FieldRow { title: "Notes language"; path: "/meetings/notesLanguage"; hint: "English"; }
+        KeyRow { title: "Notion key"; about: "To send meetings to Notion."; key: "Notion"; }
+        if Api.has-key("Notion", Api.rev): FieldRow { title: "Notion page"; path: "/meetings/notionPage"; hint: "Paste the page's link"; }
+    }
+    Section {
+        title: "Permissions";
+        PermissionRows { }
+    }
+    HorizontalLayout { alignment: start; Link { text: "Open the Murmur folder"; clicked => { Api.open-data-folder(); } } }
+}

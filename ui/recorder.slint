@@ -1,0 +1,45 @@
+import { Theme } from "theme.slint";
+
+// The glass is the system's, behind the window; this only draws your voice and your words. `ui/float.rs` moves
+// and sizes the window, and draws the picture sixty times a second.
+export component Recorder inherits Window {
+    in property <image> picture;
+    in property <length> picture-width;
+    in property <length> picture-height;
+    in property <string> live;
+    in property <length> corner;
+    title: "Murmur recorder";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+
+    Rectangle {
+        background: Theme.dark ? #0f111540 : #ffffff90;
+        border-radius: root.corner;
+        clip: true;
+        if root.live != "": Rectangle {
+            x: 22px;
+            y: 14px;
+            width: parent.width - 44px;
+            height: 22px;
+            clip: true;
+            // The newest words stay in view, gliding rather than jumping.
+            Text {
+                x: min(0px, parent.width - self.preferred-width);
+                text: root.live;
+                color: Theme.ink;
+                font-size: 14px;
+                font-weight: 500;
+                wrap: no-wrap;
+                animate x { duration: Theme.move; easing: ease-out; }
+            }
+        }
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: root.live != "" ? parent.height - self.height : (parent.height - self.height) / 2;
+            width: root.picture-width;
+            height: root.picture-height;
+            source: root.picture;
+        }
+    }
+}

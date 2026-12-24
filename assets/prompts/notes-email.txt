@@ -1,0 +1,10 @@
+Write the email the person labelled "Me" would send to everyone else after this meeting.
+
+Start with "# " and a short subject line. Then:
+- a greeting
+- one or two sentences on what the meeting was for
+- a few bullets with the main points, numbers and dates
+- "Next steps:" with one bullet for each task and who will do it. Write tasks that belong to "Me" as "I'll ..."
+- a short closing line
+
+Write it in the first person, friendly and plain. Only include what was said.

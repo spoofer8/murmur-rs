@@ -1,0 +1,38 @@
+import { Palette } from "std-widgets.slint";
+import { ModeRow } from "api.slint";
+
+export component Tray inherits SystemTrayIcon {
+    in property <image> ink-glyph;
+    in property <image> white-glyph;
+    in property <bool> dictating;
+    in property <bool> in-meeting;
+    in property <[ModeRow]> modes;
+    callback open(page: string);
+    callback dictate();
+    callback meeting();
+    callback use-mode(key: string);
+    callback paste-last();
+    callback undo-last();
+    callback quit();
+    icon: Palette.color-scheme == ColorScheme.dark ? root.white-glyph : root.ink-glyph;
+    // On a Mac this shows in the menu bar, so you can always see that a meeting is being recorded.
+    title: root.in-meeting ? "●" : "";
+    tooltip: root.in-meeting ? "Murmur RS is recording a meeting" : "Murmur RS";
+    clicked => { root.open(""); }
+    Menu {
+        MenuItem { title: "Open Murmur"; activated => { root.open(""); } }
+        MenuSeparator {}
+        MenuItem { title: root.dictating ? "Stop dictating" : "Start dictating"; activated => { root.dictate(); } }
+        MenuItem { title: root.in-meeting ? "Stop recording and write notes" : "Record a meeting"; activated => { root.meeting(); } }
+        Menu {
+            title: "Mode";
+            for m in root.modes: MenuItem { title: m.name; checkable: true; checked: m.active; activated => { root.use-mode(m.key); } }
+        }
+        MenuSeparator {}
+        MenuItem { title: "Paste last dictation"; activated => { root.paste-last(); } }
+        MenuItem { title: "Undo last dictation"; activated => { root.undo-last(); } }
+        MenuSeparator {}
+        MenuItem { title: "Settings…"; activated => { root.open("settings"); } }
+        MenuItem { title: "Quit Murmur RS"; activated => { root.quit(); } }
+    }
+}

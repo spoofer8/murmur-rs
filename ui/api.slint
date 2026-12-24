@@ -1,0 +1,128 @@
+export struct Choice { id: string, label: string }
+export struct Entry { id: string, day: string, time: string, app: string, text: string, line: string, heard: string, model: string, empty: bool }
+export struct Meeting { id: string, day: string, title: string, detail: string, snippet: string }
+export struct Line { at: string, seconds: int, who: string, text: string, me: bool }
+export struct Block { kind: string, text: string }
+export struct Answer { question: string, answer: string }
+export struct ModelRow { id: string, name: string, about: string, size: string, installed: bool, borrowed: bool, progress: float }
+export struct ModeRow { key: string, name: string, about: string, active: bool }
+export struct Pair { id: string, first: string, second: string }
+
+export struct Stats { words: string, speed: string, saved: string, apps: string }
+export struct Day { name: string, words: int, share: float, today: bool }
+export struct Swatch { id: string, label: string, a: color, b: color, c: color }
+
+// Everything the window shows and does. Rust fills it in (`src/ui/main_window.rs`).
+export global Api {
+    in property <string> page: "home";
+    callback open-page(page: string);
+    in property <bool> mac;
+    in property <bool> awake: true; // the window is in front
+
+    // Home
+    in property <Stats> stats;
+    in property <[Day]> days;
+    in property <[Entry]> recent;
+    in property <string> range: "all";
+    callback set-range(id: string);
+
+    // The recorder's look
+    in property <[Choice]> looks;
+    in property <[Swatch]> colours;
+    pure callback glow(place: string, width: float, height: float, dark: bool, colour: color) -> image;
+    pure callback visual(look: string, offset: float, width: float, height: float, frame: int) -> image;
+
+    // Settings and the open mode, by path: "/sounds", "/meetings/detect", "mode/name". `rev` changes with them.
+    in property <int> rev;
+    pure callback get(path: string, rev: int) -> string;
+    callback set(path: string, value: string);
+    pure callback label(options: [Choice], id: string) -> string;
+    pure callback pretty(shortcut: string) -> string;
+    in property <string> capturing;
+    callback capture(path: string);
+
+    in property <[Choice]> microphones;
+    in property <[Choice]> languages;
+    in property <[Choice]> targets; // languages to translate into
+    in property <[Choice]> voices;
+    in property <[Choice]> templates;
+    in property <[Pair]> own-templates;
+
+    // History
+    in property <[Entry]> entries;
+    in property <string> playing;
+    callback search(text: string);
+    callback copy(text: string);
+    callback play(id: string);
+    callback process-again(id: string);
+    callback delete-entry(id: string);
+    callback open-file();
+
+    // Meetings
+    in property <[Meeting]> meetings;
+    in property <bool> recording;
+    in property <string> recording-id;
+    in property <string> elapsed;
+    in property <string> working-id;
+    in property <string> working;
+    in property <string> meeting-id;
+    in property <Meeting> meeting;
+    in property <string> meeting-problem;
+    in property <[Block]> notes;
+    in property <[Line]> lines;
+    in property <[string]> speakers;
+    in property <[Answer]> answers;
+    in property <bool> thinking;
+    in property <string> own-notes;
+    in property <[Line]> live-lines;
+    callback record(title: string);
+    callback stop-recording(keep: bool);
+    callback open-meeting(id: string);
+    callback rename-meeting(title: string);
+    callback set-own-notes(text: string);
+    callback rename-speaker(from: string, to: string);
+    callback write-notes(template: string);
+    callback copy-meeting(what: string);
+    callback send-to-notion();
+    callback transcribe-again();
+    callback cancel-processing();
+    callback delete-meeting();
+    callback ask(question: string);
+    callback play-meeting(seconds: int);
+
+    // Modes
+    in property <[ModeRow]> modes;
+    in property <string> mode-key;
+    in property <[Choice]> mode-apps;
+    in property <[Choice]> running-apps;
+    callback open-mode(key: string);
+    callback new-mode();
+    callback delete-mode();
+    callback add-app(id: string);
+    callback remove-app(id: string);
+
+    // Words
+    in property <[string]> vocabulary;
+    in property <[Pair]> replacements;
+    in property <[Pair]> snippets;
+    callback add-word(word: string);
+    callback remove-word(word: string);
+    callback save-pair(kind: string, id: string, first: string, second: string);
+    callback remove-pair(kind: string, id: string);
+
+    // Models and keys
+    in property <[ModelRow]> models;
+    callback download(id: string);
+    callback cancel-download(id: string);
+    callback delete-model(id: string);
+    pure callback has-key(name: string, rev: int) -> bool;
+    callback save-key(name: string, key: string);
+
+    // Permissions
+    in property <bool> microphone-allowed;
+    in property <bool> typing-allowed;
+    in property <bool> calls-allowed;
+    callback allow(what: string);
+    callback check-permissions();
+    callback open-data-folder();
+}

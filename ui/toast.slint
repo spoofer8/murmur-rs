@@ -1,0 +1,61 @@
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+
+export component Toast inherits Window {
+    in property <string> heading;
+    in property <string> body;
+    in property <string> action;
+    in property <length> corner;
+    callback act();
+    callback dismiss();
+    title: "Murmur notification";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+
+    Rectangle {
+        background: Theme.dark ? #0f111566 : #ffffff66;
+        border-radius: root.corner;
+        TouchArea { clicked => { root.dismiss(); } }
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 14px;
+            spacing: 13px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 36px; height: 36px; border-radius: 18px;
+                    background: Theme.accent;
+                    Icon { commands: Icons.mic; size: 17px; colour: Theme.on-accent; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                horizontal-stretch: 1;
+                Text { text: root.heading; color: Theme.ink; font-size: 13px; font-weight: 600; overflow: elide; }
+                Text { text: root.body; color: Theme.soft; font-size: 12px; wrap: word-wrap; max-height: 32px; overflow: elide; }
+            }
+            if root.action != "": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 32px;
+                    border-radius: 16px;
+                    background: touch.has-hover ? Theme.press : Theme.wash;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    animate background { duration: Theme.quick; }
+                    accessible-role: button;
+                    accessible-label: root.action;
+                    accessible-action-default => { root.act(); }
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        Text { text: root.action; color: Theme.ink; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                    }
+                    touch := TouchArea { mouse-cursor: pointer; clicked => { root.act(); } }
+                }
+            }
+        }
+    }
+}

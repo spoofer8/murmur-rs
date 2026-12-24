@@ -1,0 +1,92 @@
+import { Theme } from "theme.slint";
+import { Api, Entry } from "api.slint";
+import { Btn, Link, DeleteLink, Field, Label, Hint, Heading, Title, Rise } from "kit.slint";
+import { Icons } from "icons.slint";
+import { ListView } from "std-widgets.slint";
+
+component EntryRow inherits VerticalLayout {
+    in property <Entry> entry;
+    in property <bool> open;
+    callback toggle();
+    if root.entry.day != "": VerticalLayout {
+        padding-left: 10px;
+        padding-top: 22px;
+        padding-bottom: 6px;
+        Text { text: root.entry.day; color: Theme.soft; font-size: 12px; font-weight: 600; }
+    }
+    Rectangle {
+        border-radius: 14px;
+        background: root.open ? Theme.card : touch.has-hover ? Theme.wash : transparent;
+        border-width: 1px;
+        border-color: root.open ? Theme.line : transparent;
+        animate background, border-color { duration: Theme.quick; }
+        accessible-role: button;
+        accessible-label: root.entry.text;
+        accessible-action-default => { root.toggle(); }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.toggle(); } }
+        VerticalLayout {
+            padding: 10px;
+            spacing: 5px;
+            HorizontalLayout {
+                spacing: 14px;
+                VerticalLayout { padding-top: 1px; Text { width: 44px; text: root.entry.time; color: Theme.soft; font-size: 12px; vertical-alignment: top; } }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.open ? root.entry.text : root.entry.line;
+                    color: root.entry.empty ? Theme.soft : Theme.ink;
+                    font-size: 13px;
+                    wrap: root.open ? word-wrap : no-wrap;
+                    overflow: root.open ? clip : elide;
+                }
+                if !root.open: Text { text: root.entry.app; color: Theme.soft; font-size: 12px; }
+            }
+            if root.open: Rise { VerticalLayout {
+                padding-left: 58px;
+                spacing: 8px;
+                if root.entry.heard != "": Hint { text: "Heard: " + root.entry.heard; }
+                Hint { text: root.entry.model; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 18px;
+                    if !root.entry.empty: Link { text: "Copy"; clicked => { Api.copy(root.entry.text); } }
+                    Link { text: Api.playing == root.entry.id ? "Stop" : "Play"; clicked => { Api.play(root.entry.id); } }
+                    Link { text: "Process again"; clicked => { Api.process-again(root.entry.id); } }
+                    DeleteLink { confirmed => { Api.delete-entry(root.entry.id); } }
+                }
+            } }
+        }
+    }
+}
+
+export component HistoryPage inherits VerticalLayout {
+    property <string> open;
+    property <length> side: max(24px, (root.width - 700px) / 2);
+    HorizontalLayout { padding-left: root.side; padding-right: root.side; Title { text: "History"; } }
+    HorizontalLayout {
+        padding-left: root.side;
+        padding-right: root.side;
+        spacing: 12px;
+        Field { hint: "Search everything you've said"; edited(t) => { Api.search(t); } }
+        Btn { text: "Transcribe a file…"; icon: Icons.file-audio; clicked => { Api.open-file(); } }
+    }
+    if Api.entries.length == 0: VerticalLayout {
+        alignment: center;
+        padding: 32px;
+        spacing: 8px;
+        vertical-stretch: 1;
+        Heading { text: "Nothing here yet"; horizontal-alignment: center; }
+        Hint { text: "Hold " + Api.pretty(Api.get("/pushToTalk", Api.rev)) + " anywhere, say something, and let go."; horizontal-alignment: center; }
+    }
+    if Api.entries.length > 0: ListView {
+        vertical-stretch: 1;
+        for e in Api.entries: HorizontalLayout {
+            padding-left: root.side - 10px;
+            padding-right: root.side - 10px;
+            EntryRow {
+                entry: e;
+                open: root.open == e.id;
+                toggle => { root.open = root.open == e.id ? "" : e.id; }
+            }
+        }
+    }
+}

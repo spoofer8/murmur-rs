@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.umair.murmur-rs</string>
+<key>CFBundleName</key><string>Murmur RS</string>
+<key>CFBundleDisplayName</key><string>Murmur RS</string>
+<key>CFBundleExecutable</key><string>murmur-rs</string>
+<key>CFBundleIconFile</key><string>Murmur</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<!-- Without this macOS keeps every picture a window has drawn: 104 MB after closing it instead of 25. -->
+<key>LSEnvironment</key><dict><key>MallocLargeCache</key><string>0</string></dict>
+<key>LSMinimumSystemVersion</key><string>14.4</string>
+<key>NSMicrophoneUsageDescription</key><string>Records your voice so it can be transcribed</string>
+<key>NSAudioCaptureUsageDescription</key><string>Records the other people on a call</string>
+</dict></plist>

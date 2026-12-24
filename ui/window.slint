@@ -1,0 +1,141 @@
+import { Theme } from "theme.slint";
+import { Api } from "api.slint";
+import { Btn, Column, Section, KeyRow, Rise, Card, Visual } from "kit.slint";
+import { Icon, Icons } from "icons.slint";
+import { HomePage } from "home.slint";
+import { HistoryPage } from "history.slint";
+import { MeetingsPage } from "meetings.slint";
+import { ModesPage, WordsPage, ModelsPage, SettingsPage, PermissionRows, ModelLine } from "settings.slint";
+
+component Welcome inherits Column {
+    VerticalLayout {
+        padding-top: 30px;
+        padding-bottom: 20px;
+        spacing: 8px;
+        Rise { Visual { height: 100px; } }
+        Rise { order: 1; Text { text: "Speak instead of typing."; color: Theme.ink; font-size: 30px; font-weight: 700; horizontal-alignment: center; } }
+        Rise { order: 2; Text { text: "Hold " + Api.pretty(Api.get("/pushToTalk", Api.rev)) + " in any app, talk, and let go. Your words appear where you're typing."; color: Theme.soft; font-size: 14px; wrap: word-wrap; horizontal-alignment: center; } }
+    }
+    Section { order: 3; title: "What Murmur needs"; PermissionRows { } }
+    Section {
+        order: 4;
+        title: "Choose how it listens";
+        for m[i] in Api.models: VerticalLayout { if i == 0: ModelLine { model: m; setting-up: true; } }
+        KeyRow { title: "Nova 3 by Deepgram"; about: "Or use the cloud: the most accurate, with your own key."; key: "Deepgram"; }
+    }
+    Rise { order: 5; HorizontalLayout { alignment: center; Btn { primary: true; text: "Start using Murmur"; clicked => { Api.set("/onboarded", "true"); } } } }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> current;
+    in property <bool> narrow;
+    in property <bool> live;
+    callback clicked();
+    height: 38px;
+    border-radius: 11px;
+    background: touch.has-hover && !root.current ? Theme.wash : transparent;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.b;
+    animate background { duration: Theme.quick; }
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.current;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Icon { x: root.narrow ? (parent.width - self.width) / 2 : 12px; commands: root.icon; size: 17px; colour: root.current ? Theme.b : Theme.soft; animate colour { duration: Theme.quick; } }
+    if !root.narrow: Text {
+        x: 40px;
+        text: root.text;
+        color: root.current || touch.has-hover ? Theme.ink : Theme.soft;
+        font-size: 13px;
+        font-weight: root.current ? 600 : 500;
+        animate color { duration: Theme.quick; }
+    }
+    // Recording right now.
+    if root.live: Rectangle {
+        x: parent.width - 18px; width: 8px; height: 8px; border-radius: 4px; background: Theme.alarm;
+        opacity: Theme.still ? 1 : 0.55 + 0.45 * sin(animation-tick() / 1ms * 0.2deg);
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Murmur";
+    background: transparent;
+    default-font-size: 13px;
+    preferred-width: 980px;
+    preferred-height: 720px;
+    min-width: 620px;
+    min-height: 460px;
+    property <bool> ready: Api.get("/onboarded", Api.rev) == "true";
+    property <bool> narrow: root.width < 780px;
+    property <length> top: Api.mac ? 52px : 10px; // room for the window's buttons
+    property <[{ id: string, label: string, icon: string }]> pages: [
+        { id: "home", label: "Home", icon: Icons.house },
+        { id: "history", label: "History", icon: Icons.history },
+        { id: "meetings", label: "Meetings", icon: Icons.users },
+        { id: "modes", label: "Modes", icon: Icons.sparkles },
+        { id: "words", label: "Words", icon: Icons.book-open },
+        { id: "models", label: "Models", icon: Icons.cpu },
+        { id: "settings", label: "Settings", icon: Icons.settings },
+    ];
+
+    Rectangle {
+        // A tint so words stay readable whatever is behind the window, and a breath of your colours.
+        Image { x: 0px; y: 0px; width: 100%; height: 100%; image-fit: fill; source: Api.glow("window", root.width / 1px, root.height / 1px, Theme.dark, Theme.b); }
+
+        if root.ready: side := Card {
+            x: 8px;
+            y: 8px;
+            width: root.narrow ? 78px : 198px;
+            height: root.height - 16px;
+            animate width { duration: Theme.move; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+            // One highlight that slides to the page you choose.
+            Rectangle {
+                property <int> at: Api.page == "home" ? 0 : Api.page == "history" ? 1 : Api.page == "meetings" ? 2 : Api.page == "modes" ? 3 : Api.page == "words" ? 4 : Api.page == "models" ? 5 : 6;
+                x: 8px;
+                y: root.top + self.at * 42px;
+                width: parent.width - 16px;
+                height: 38px;
+                border-radius: 11px;
+                background: Theme.press;
+                animate y { duration: Theme.move; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+                Rectangle { x: 0; width: 3px; height: 16px; border-radius: 1.5px; background: Theme.accent; }
+            }
+            for p[i] in root.pages: NavItem {
+                x: 8px;
+                y: root.top + i * 42px;
+                width: parent.width - 16px;
+                text: p.label;
+                icon: p.icon;
+                narrow: root.narrow;
+                current: Api.page == p.id;
+                live: p.id == "meetings" && Api.recording;
+                clicked => { Api.open-page(p.id); }
+            }
+        }
+        Rectangle {
+            property <length> edge: root.ready ? (root.narrow ? 86px : 206px) : 0px;
+            x: self.edge;
+            y: root.ready ? (Api.mac ? 10px : 0px) : root.top - 10px;
+            width: root.width - self.edge;
+            height: root.height - self.y;
+            if !root.ready: Welcome { width: 100%; height: 100%; }
+            if root.ready && Api.page == "home": HomePage { width: 100%; height: 100%; }
+            if root.ready && Api.page == "history": HistoryPage { width: 100%; height: 100%; }
+            if root.ready && Api.page == "meetings": MeetingsPage { width: 100%; height: 100%; }
+            if root.ready && Api.page == "modes": ModesPage { width: 100%; height: 100%; }
+            if root.ready && Api.page == "words": WordsPage { width: 100%; height: 100%; }
+            if root.ready && Api.page == "models": ModelsPage { width: 100%; height: 100%; }
+            if root.ready && Api.page == "settings": SettingsPage { width: 100%; height: 100%; }
+        }
+    }
+}
