@@ -18,8 +18,9 @@ thread_local! {
 /// When you last touched the window.
 static TOUCHED: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// The pictures move while you're using the window, and rest 20 seconds after you stop.
+/// The pictures move while you're using the window or testing the microphone, and rest 20 seconds after you stop.
 pub fn touched(using: bool) {
+    let using = using || super::setup::listening();
     let was = std::mem::replace(&mut *TOUCHED.lock().unwrap(), using.then(Instant::now));
     if using != was.is_some() {
         super::main_window::pages(move |api| api.set_awake(using));
@@ -71,6 +72,7 @@ pub fn connect(api: &Api, window: slint::Weak<super::MainWindow>) {
             });
             match (dictation::phase(), super::heard()) {
                 (Phase::Recording, (level, bands)) => voice.hear(level, bands),
+                (Phase::Idle, (level, bands)) if super::setup::listening() => voice.hear(level, bands),
                 (Phase::Idle, _) => voice.pretend(offset),
                 _ => voice.think(),
             }

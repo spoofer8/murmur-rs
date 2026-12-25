@@ -123,6 +123,16 @@ export global Api {
     pure callback has-key(name: string, rev: int) -> bool;
     callback save-key(name: string, key: string);
 
+    // Setting up
+    in property <bool> voice-ready; // there's something to turn speech into text
+    in property <float> voice-progress: -1; // of a voice model that's downloading
+    in property <string> phase; // of a dictation: "", "listening" or "thinking"
+    in property <bool> heard; // your voice, from the chosen microphone
+    in property <string> tried; // what you dictated while setting up
+    callback listen(on: bool);
+    callback hold(down: bool);
+    callback warm-up();
+
     // Permissions
     in property <bool> microphone-allowed;
     in property <bool> typing-allowed;

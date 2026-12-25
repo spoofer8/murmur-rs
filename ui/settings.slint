@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Api, Choice, ModelRow, Pair, Swatch } from "api.slint";
 import { Icon, Icons, Logo } from "icons.slint";
-import { Btn, BarBtn, Link, DeleteLink, Field, Area, Label, Hint, Pick, Column, Section, Row, ToggleRow, PickRow, ShortcutRow, FieldRow, KeyRow, Rise, Group, Visual } from "kit.slint";
+import { Tick, Btn, BarBtn, Link, DeleteLink, Field, Area, Label, Hint, Pick, Column, Section, Row, ToggleRow, PickRow, ShortcutRow, FieldRow, KeyRow, Rise, Group, Visual } from "kit.slint";
 
 // MARK: modes
 
@@ -243,7 +243,7 @@ component Have inherits HorizontalLayout {
     spacing: 6px;
     if root.size != "": Text { text: root.size; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
     if root.size != "": Rectangle { width: 6px; }
-    VerticalLayout { alignment: center; Icon { commands: Icons.circle-check; size: 16px; colour: Theme.good; } }
+    Tick { }
     Text { text: root.text; color: Theme.ink; font-size: 12px; font-weight: 500; vertical-alignment: center; }
     if root.undo != "": BarBtn {
         name: "More for " + root.name;
@@ -266,7 +266,7 @@ export component ModelLine inherits Listed {
             alignment: center;
             Rectangle {
                 width: 90px; height: 4px; border-radius: 2px; background: Theme.chosen;
-                Rectangle { x: 0; width: parent.width * clamp(root.model.progress, 0, 1); height: 4px; border-radius: 2px; background: Theme.ink; }
+                Rectangle { x: 0; width: parent.width * clamp(root.model.progress, 0, 1); height: 4px; border-radius: 2px; background: Theme.ink; animate width { duration: Theme.move; } }
             }
         }
         Text { width: 34px; text: Math.round(root.model.progress * 100) + "%"; color: Theme.soft; font-size: 12px; vertical-alignment: center; }
@@ -337,23 +337,39 @@ export component ModelsPage inherits Column {
 
 // MARK: settings
 
+component Allowed inherits HorizontalLayout {
+    spacing: 6px;
+    Tick { }
+    Text { text: "Allowed"; color: Theme.ink; font-size: 12px; font-weight: 500; vertical-alignment: center; }
+}
+
+export component HoldPick inherits Pick {
+    name: "Hold to talk";
+    value: Api.get("/pushToTalk", Api.rev);
+    options: Api.mac
+        ? [{ id: "RightCmd", label: "Right ⌘" }, { id: "RightAlt", label: "Right ⌥" }, { id: "RightCtrl", label: "Right ⌃" }, { id: "RightShift", label: "Right ⇧" }, { id: "", label: "Off" }]
+        : [{ id: "RightCtrl", label: "Right Ctrl" }, { id: "RightAlt", label: "Right Alt" }, { id: "RightShift", label: "Right Shift" }, { id: "", label: "Off" }];
+    picked(id) => { Api.set("/pushToTalk", id); }
+}
+
 export component PermissionRows inherits VerticalLayout {
-    Row {
+    in property <bool> setting-up; // the microphone has a step of its own
+    if !root.setting-up: Row {
         title: "Microphone"; about: "To hear you.";
-        if Api.microphone-allowed: Hint { text: "Allowed"; }
+        if Api.microphone-allowed: Allowed { }
         if !Api.microphone-allowed: Btn { text: "Allow"; clicked => { Api.allow("microphone"); } }
     }
     if Api.mac: Row {
         title: "Accessibility"; about: "For the shortcut, and to type into other apps.";
-        if Api.typing-allowed: Hint { text: "Allowed"; }
+        if Api.typing-allowed: Allowed { }
         if !Api.typing-allowed: Btn { text: "Allow"; clicked => { Api.allow("typing"); } }
     }
     if Api.mac: Row {
-        title: "System audio"; about: "To record the other people in a meeting.";
-        if Api.calls-allowed: Hint { text: "Allowed"; }
+        title: "System audio"; about: root.setting-up ? "Only for meetings: to record the other people." : "To record the other people in a meeting.";
+        if Api.calls-allowed: Allowed { }
         if !Api.calls-allowed: Btn { text: "Allow"; clicked => { Api.allow("calls"); } }
     }
-    Timer { interval: 1s; running: true; triggered => { Api.check-permissions(); } }
+    Timer { interval: 1s; running: !root.setting-up; triggered => { Api.check-permissions(); } }
 }
 
 /// Your own notes styles: a name, and what the notes should be like.
@@ -454,12 +470,7 @@ export component SettingsPage inherits Column {
     Section {
         order: 1;
         title: "Shortcuts";
-        PickRow {
-            title: "Hold to talk"; about: "Hold it, speak, let go."; path: "/pushToTalk";
-            options: Api.mac
-                ? [{ id: "RightCmd", label: "Right ⌘" }, { id: "RightAlt", label: "Right ⌥" }, { id: "RightCtrl", label: "Right ⌃" }, { id: "RightShift", label: "Right ⇧" }, { id: "", label: "Off" }]
-                : [{ id: "RightCtrl", label: "Right Ctrl" }, { id: "RightAlt", label: "Right Alt" }, { id: "RightShift", label: "Right Shift" }, { id: "", label: "Off" }];
-        }
+        Row { title: "Hold to talk"; about: "Hold it, speak, let go."; HoldPick { } }
         ShortcutRow { title: "Start and stop"; path: "/shortcutToggle"; }
         ShortcutRow { title: "Edit by voice"; about: "Select text, press it, and say what to change."; path: "/shortcutEdit"; }
         ShortcutRow { title: "Paste the last dictation"; path: "/shortcutPasteLast"; }
@@ -480,6 +491,7 @@ export component SettingsPage inherits Column {
     Section {
         order: 3;
         title: "Sound and start-up";
+        Row { title: "Setup"; about: "Go through the first steps again."; Btn { text: "Start"; name: "Start setup"; clicked => { Api.set("/onboarded", "false"); } } }
         PickRow { title: "Appearance"; path: "/theme"; options: [{ id: "system", label: "Match the system" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }]; }
         ToggleRow { title: "Sounds"; path: "/sounds"; }
         PickRow { title: "Music while I dictate"; path: "/playbackWhileRecording"; options: [{ id: "keep", label: "Leave it alone" }, { id: "lower", label: "Turn it down" }, { id: "mute", label: "Mute it" }]; }

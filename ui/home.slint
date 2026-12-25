@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Api, Day } from "api.slint";
 import { Link, Heading, Pick, Column, Rise, Group, Glass, Visual } from "kit.slint";
+import { Setup } from "setup.slint";
 
 component Key inherits Rectangle {
     in property <string> text;
@@ -11,30 +12,50 @@ component Key inherits Rectangle {
     label := Text { text: root.text; color: Theme.ink; font-size: 12px; font-weight: 500; }
 }
 
-// Your recorder on its own glass, the way it looks when it floats over other apps.
+// Your recorder on its own glass, the way it looks when it floats over other apps. While you set Murmur up it's the
+// card everything happens on, which then shrinks into the recorder.
 export component Stage inherits Rectangle {
     in property <bool> there;
+    in property <bool> ready;
+    property <int> step;
+    property <bool> leaving;
     property <bool> round: Api.get("/visualizer", Api.rev) == "orb";
     property <string> key: Api.get("/pushToTalk", Api.rev);
-    height: pill.height + 30px;
+    property <bool> small: root.ready || root.leaving;
+    property <length> low: root.round ? 156px : 126px;
+    property <length> narrow: min(root.width - 48px, 372px);
+    property <length> tall: root.step == 0 ? 332px : root.step == 1 ? 368px : root.step == 2 ? 330px : root.step == 3 ? 416px : root.step == 4 ? 384px : 322px;
+    animate tall { duration: Theme.still ? 0ms : 460ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    out property <float> card: root.small ? 0 : 1; // how much of a card it is
+    animate card { duration: Theme.still || Api.shown == 0 ? 0ms : 560ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    out property <length> room: root.low + 30px; // what it takes up on Home
+    changed ready => { if !root.ready { root.step = 0; root.leaving = false; } }
     pill := Glass {
         pane: "stage";
         there: root.there;
-        y: 12px;
-        width: min(root.width - 48px, 372px);
-        height: root.round ? 156px : 126px;
+        width: root.narrow + (min(root.width - 48px, 540px) - root.narrow) * root.card;
+        height: root.low + (min(root.height - 24px, root.tall) - root.low) * root.card;
+        y: 12px + (max(12px, (root.height - self.height) / 2 - 22px) - 12px) * root.card;
         border-radius: 34px;
-        if root.there: Visual { y: 8px; width: root.round ? 104px : parent.width - 28px; height: root.round ? 104px : 76px; }
-        if root.there && root.key != "": HorizontalLayout {
-            y: parent.height - 37px;
-            height: 22px;
-            alignment: center;
-            spacing: 7px;
-            Text { text: "Hold"; color: Theme.soft; font-size: 13px; vertical-alignment: center; }
-            Key { text: Api.pretty(root.key); }
-            Text { text: "in any app and speak"; color: Theme.soft; font-size: 13px; vertical-alignment: center; }
+        if root.there && !root.ready: Setup { width: 100%; height: 100%; step <=> root.step; leaving <=> root.leaving; }
+        if root.there && (root.small || root.step == 5): Rise {
+            y: 8px + 26px * root.card;
+            width: root.round ? 104px : root.narrow - 28px;
+            Visual { height: root.round ? 104px : 76px; }
         }
-        if root.there && root.key == "": Text { y: parent.height - 35px; text: "Set a shortcut in Settings to start dictating."; color: Theme.soft; font-size: 13px; }
+        if root.there && root.small: Rise {
+            y: parent.height - 37px;
+            order: 3;
+            if root.key != "": HorizontalLayout {
+                height: 22px;
+                alignment: center;
+                spacing: 7px;
+                Text { text: "Hold"; color: Theme.soft; font-size: 13px; vertical-alignment: center; }
+                Key { text: Api.pretty(root.key); }
+                Text { text: "in any app and speak"; color: Theme.soft; font-size: 13px; vertical-alignment: center; }
+            }
+            if root.key == "": Text { height: 22px; text: "Set a shortcut in Settings to start dictating."; color: Theme.soft; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        }
     }
 }
 

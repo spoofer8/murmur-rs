@@ -45,7 +45,7 @@ fn main() {
             return engine::worker::serve(std::path::Path::new(engines));
         }
     }
-    if !platform::is_first_copy() {
+    if !prefs::is_preview() && !platform::is_first_copy() {
         return;
     }
     let _ = std::fs::create_dir_all(prefs::app_dir());

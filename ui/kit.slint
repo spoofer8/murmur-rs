@@ -39,6 +39,16 @@ export component Group inherits Rectangle {
     border-radius: 12px;
 }
 
+// Pops in when something is done.
+export component Tick inherits VerticalLayout {
+    property <float> here: 0;
+    animate here { duration: Theme.still ? 0ms : 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    init => { root.here = 1; }
+    width: 16px;
+    alignment: center;
+    Rectangle { height: 16px; Icon { commands: Icons.circle-check; size: 16px * (0.6 + 0.4 * root.here); colour: Theme.good; opacity: min(1, root.here); } }
+}
+
 export component Label inherits Text {
     color: Theme.ink;
     font-size: 13px;
@@ -102,6 +112,7 @@ export component Btn inherits Press {
         color: root.primary ? Theme.paper : Theme.ink;
         font-size: 13px;
         font-weight: 500;
+        animate color { duration: Theme.quick; }
     }
 }
 

@@ -111,11 +111,8 @@ pub fn start(mode_key: Option<String>, editing: Option<String>) {
     hotkeys::set_recording(true);
     let system = if editing.is_some() {
         Some(prompts::edit_selection("", "", &mode.language).0)
-    } else if engine::game().is_some() {
-        None
     } else {
-        let ctx = prompts::Context { app_name: app.name.clone(), app_exe: app.id.clone(), ..Default::default() };
-        prompts::build(&mode, &Store::settings().vocabulary, &ctx, chrono::Local::now())
+        instructions(&mode, &app)
     };
     engine::prepare(mode.voice_model_id.clone(), system);
     let live = editing.is_none() && engine::live_available(&mode.language);
@@ -143,7 +140,36 @@ pub fn start(mode_key: Option<String>, editing: Option<String>) {
         platform::set_output_volume(None);
     });
     if live {
-        std::thread::spawn(show_live_text);
+        std::thread::spawn(|| {
+            show_live_text();
+            // This can be the last use of the models: a slow first load outlasts a short dictation.
+            engine::schedule_unload();
+        });
+    }
+}
+
+/// What Tiny Aya is told to do with your words, if this mode tidies them.
+fn instructions(mode: &Mode, app: &platform::App) -> Option<String> {
+    if engine::game().is_some() {
+        return None;
+    }
+    let ctx = prompts::Context { app_name: app.name.clone(), app_exe: app.id.clone(), ..Default::default() };
+    prompts::build(mode, &Store::settings().vocabulary, &ctx, chrono::Local::now())
+}
+
+/// Loads the models before your first try, which would otherwise wait for them.
+pub fn warm_up() {
+    let mode = Store::active_mode();
+    if engine::missing(&mode.voice_model_id).is_none() {
+        engine::prepare(mode.voice_model_id.clone(), instructions(&mode, &Default::default()));
+        // On a new PC the graphics driver prepares itself during a model's first runs, a different part for short
+        // and long ones, and your words would wait up to 8 s for that. Silence gets it over with, unless you're already speaking.
+        for seconds in [1, 8] {
+            if mode.voice_model_id != engine::deepgram::MODEL_ID && phase() == Phase::Idle {
+                let _ = engine::transcribe(&mode.voice_model_id, &vec![0.0; seconds * audio::RATE as usize], &mode.language, &[]);
+            }
+        }
+        engine::schedule_unload();
     }
 }
 
@@ -263,6 +289,9 @@ fn finish(samples: &[f32], mode: &Mode, ctx: &prompts::Context, meta: &mut Recor
     let dictated = kind == "dictation";
     if dictated && mode.autocapitalize_insert {
         text = paster::fit(&text, platform::text_before_cursor().as_deref());
+    }
+    if dictated && ui::wrote(&text) {
+        return set_phase(Phase::Idle);
     }
     let paste = dictated && mode.auto_paste.unwrap_or(prefs::get().paste_result);
     let pasted = paster::insert(&text, paste, auto_send);

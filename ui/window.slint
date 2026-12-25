@@ -1,23 +1,11 @@
 import { Theme } from "theme.slint";
 import { Api } from "api.slint";
-import { Btn, BarBtn, Field, Column, Section, KeyRow, Rise, Glass, Press } from "kit.slint";
+import { BarBtn, Field, Glass, Press } from "kit.slint";
 import { Icon, Icons } from "icons.slint";
 import { HomePage, Stage } from "home.slint";
 import { HistoryPage } from "history.slint";
 import { MeetingsPage } from "meetings.slint";
-import { ModesPage, WordsPage, ModelsPage, SettingsPage, PermissionRows, ModelLine, DeepgramLine } from "settings.slint";
-
-component Welcome inherits Column {
-    above: 4px;
-    Section { title: "What Murmur needs"; PermissionRows { } }
-    Section {
-        order: 1;
-        title: "Choose how it listens";
-        for m[i] in Api.models: VerticalLayout { if i == 0: ModelLine { model: m; setting-up: true; } }
-        DeepgramLine { setting-up: true; }
-    }
-    Rise { order: 2; HorizontalLayout { alignment: center; Btn { primary: true; text: "Start using Murmur"; clicked => { Api.set("/onboarded", "true"); } } } }
-}
+import { ModesPage, WordsPage, ModelsPage, SettingsPage } from "settings.slint";
 
 component NavItem inherits Rectangle {
     in property <string> text;
@@ -60,11 +48,11 @@ export component MainWindow inherits Window {
     preferred-width: 940px;
     preferred-height: 700px;
     min-width: 620px;
-    min-height: 460px;
+    min-height: root.ready ? 460px : 520px;
     property <bool> ready: Api.get("/onboarded", Api.rev) == "true";
     property <bool> narrow: root.width < 780px;
-    property <length> edge: root.ready ? (root.narrow ? 86px : 208px) : 0px; // where the page starts
-    property <length> bar: Api.mac || root.ready ? 52px : 12px; // the toolbar's height
+    property <length> edge: root.narrow ? 86px : 208px; // where the page starts
+    property <length> bar: 52px; // the toolbar's height
     property <bool> inside: (Api.page == "meetings" && Api.meeting-id != "") || (Api.page == "modes" && Api.mode-key != "");
     property <bool> searches: root.ready && !root.inside && (Api.page == "history" || Api.page == "meetings");
     property <[{ id: string, label: string, icon: string }]> pages: [
@@ -86,10 +74,10 @@ export component MainWindow inherits Window {
 
     side := Glass {
         pane: "side";
-        there: root.ready;
-        x: 8px;
+        there: stage.card < 1;
+        x: 8px - root.edge * stage.card; // comes in as the setup card shrinks
         y: 8px;
-        width: (root.narrow ? 86px : 208px) - 8px;
+        width: root.edge - 8px;
         height: root.height - 16px;
         border-radius: 18px;
         // One highlight that slides to the page you choose.
@@ -202,18 +190,19 @@ export component MainWindow inherits Window {
 
     // MARK: the page
     stage := Stage {
+        ready: root.ready;
         there: !root.ready || Api.page == "home";
-        x: root.edge;
+        x: root.edge * (1 - stage.card);
         y: root.bar;
-        width: root.width - root.edge;
+        width: root.width - self.x;
+        height: root.height - root.bar;
     }
     Rectangle {
         x: root.edge;
-        y: root.bar + (stage.there ? stage.height : 0px);
+        y: root.bar + (stage.there ? stage.room : 0px);
         width: root.width - root.edge;
         height: root.height - self.y;
         clip: true;
-        if !root.ready: Welcome { width: 100%; height: 100%; }
         if root.ready && Api.page == "home": HomePage { width: 100%; height: 100%; }
         if root.ready && Api.page == "history": HistoryPage { width: 100%; height: 100%; }
         if root.ready && Api.page == "meetings": MeetingsPage { width: 100%; height: 100%; }

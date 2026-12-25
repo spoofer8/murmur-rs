@@ -1,0 +1,376 @@
+import { Theme } from "theme.slint";
+import { Api } from "api.slint";
+import { Btn, Link, Group, Pick, ToggleRow, Visual } from "kit.slint";
+import { Icon, Icons } from "icons.slint";
+import { PermissionRows, ModelLine, DeepgramLine, HoldPick } from "settings.slint";
+
+// One piece of a step. It comes in from the side you're heading for, the important pieces first and furthest. When you
+// move on they all leave at once.
+component Part inherits Rectangle {
+    in property <int> away; // -1 been and gone, 0 here, 1 still to come
+    in property <int> order;
+    in property <bool> begun: true; // false holds it back, to rise into place later
+    property <float> shown: root.away == 0 && root.begun ? 1 : 0;
+    property <float> aside: Theme.still ? 0 : root.away;
+    property <duration> wait: root.away != 0 || Theme.still ? 0ms : root.order == 0 ? 40ms : root.order == 1 ? 100ms : root.order == 2 ? 145ms : 175ms;
+    animate shown { duration: root.away == 0 ? 340ms : 140ms; delay: root.wait; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    animate aside { duration: root.away == 0 ? 520ms : 220ms; delay: root.wait; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+    height: inner.preferred-height;
+    visible: root.shown > 0;
+    inner := VerticalLayout {
+        x: root.aside * (root.order == 0 ? 72px : root.order == 1 ? 48px : 32px);
+        y: root.aside == 0 && !Theme.still ? (1 - root.shown) * 10px : 0px;
+        width: root.width;
+        opacity: root.shown;
+        @children
+    }
+}
+
+component Step inherits VerticalLayout {
+    in property <int> index;
+    in property <int> at;
+    out property <int> away: root.index < root.at ? -1 : root.index == root.at ? 0 : 1;
+    x: 0px;
+    y: 0px;
+    height: self.preferred-height;
+    padding-left: 28px;
+    padding-right: 28px;
+}
+
+// Words that change in place: the old ones fade, then the new ones come.
+component Swap inherits Text {
+    in property <string> say;
+    property <bool> faded;
+    color: Theme.ink;
+    horizontal-alignment: center;
+    wrap: word-wrap;
+    opacity: root.faded ? 0 : 1;
+    animate opacity { duration: 130ms; }
+    init => { root.text = root.say; }
+    changed say => { root.faded = true; turn.running = true; }
+    turn := Timer { interval: 130ms; running: false; triggered => { root.text = root.say; root.faded = false; self.running = false; } }
+}
+
+component Title inherits Swap { font-size: 24px; font-weight: 600; letter-spacing: -0.3px; }
+// Always room for two lines, so nothing below moves when the words change.
+component About inherits Swap { font-size: 13px; color: Theme.soft; height: 36px; vertical-alignment: top; }
+
+// The two arches of the icon, drawn in one go the way a pen would. Same shapes as packaging/Murmur.icon.
+component Arch inherits Path {
+    in property <float> cx;
+    in property <float> t;
+    property <float> up: clamp(root.t / 0.28, 0, 1);
+    property <angle> over: clamp((root.t - 0.28) / 0.44, 0.002, 1) * 180deg;
+    property <float> down: clamp((root.t - 0.72) / 0.28, 0, 1);
+    width: 100%;
+    height: 100%;
+    viewbox-x: 194;
+    viewbox-y: 264;
+    viewbox-width: 636;
+    viewbox-height: 500;
+    stroke-width: 116 / 636 * root.width;
+    stroke-line-cap: round;
+    visible: root.t > 0;
+    commands: "M " + (root.cx - 130) + " 706 L " + (root.cx - 130) + " " + (706 - 254 * root.up)
+        + (root.t <= 0.28 ? "" : " A 130 130 0 0 1 " + (root.cx - 130 * cos(root.over)) + " " + (452 - 130 * sin(root.over)))
+        + (root.t <= 0.72 ? "" : " L " + (root.cx + 130) + " " + (452 + 254 * root.down));
+}
+
+component Mark inherits Rectangle {
+    property <float> t: 0;
+    animate t { duration: Theme.still ? 0ms : 1150ms; delay: Theme.still ? 0ms : 180ms; easing: cubic-bezier(0.65, 0, 0.35, 1); }
+    init => { root.t = 1; }
+    width: 118px;
+    height: 118px * 500 / 636;
+    Arch { cx: 382; t: clamp(root.t / 0.6, 0, 1); stroke: Theme.dark ? #8e8e93 : #a0a0a6; }
+    Arch { cx: 642; t: clamp((root.t - 0.4) / 0.6, 0, 1); stroke: Theme.ink.with-alpha(1); }
+}
+
+// A key you can hold with the mouse too. It goes down when the real one does.
+component Cap inherits Rectangle {
+    in property <string> text;
+    in property <bool> here;
+    in property <bool> down;
+    in property <bool> waiting; // nobody has tried it yet
+    callback hold(down: bool);
+    property <bool> nudge;
+    property <bool> pressed: root.down || root.nudge || touch.pressed;
+    width: max(76px, label.preferred-width + 48px);
+    height: 62px;
+    accessible-role: button;
+    accessible-label: root.text == "Off" ? "No key chosen" : "Hold " + root.text + " to dictate";
+    accessible-checked: root.down;
+    accessible-action-default => { root.hold(!root.down); }
+    // Rings go out from it while it's listening.
+    for i in root.down && !Theme.still ? 2 : 0: Rectangle {
+        property <float> out: mod(animation-tick() / 1.8s + i * 0.5, 1);
+        width: root.width + 56px * self.out;
+        height: root.height + 56px * self.out;
+        border-radius: 16px + 26px * self.out;
+        border-width: 1.5px;
+        border-color: Theme.ink;
+        opacity: 0.4 * (1 - self.out);
+    }
+    Rectangle { y: 6px; height: 56px; border-radius: 15px; background: Theme.dark ? #161618 : #bdbdc4; }
+    Rectangle {
+        y: root.pressed ? 5px : 0px;
+        height: 56px;
+        border-radius: 15px;
+        background: Theme.dark ? #3d3d42 : #ffffff;
+        border-width: 1px;
+        border-color: Theme.line;
+        animate y { duration: Theme.still ? 0ms : 110ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        label := Text { text: root.text; color: Theme.ink; font-size: 17px; font-weight: 600; }
+    }
+    touch := TouchArea { pointer-event(e) => {
+        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.hold(true); }
+        if e.button == PointerEventButton.left && e.kind != PointerEventKind.down && e.kind != PointerEventKind.move { root.hold(false); }
+    } }
+    // Shows what to do if you're not sure.
+    Timer { interval: 3.4s; running: root.here && root.waiting && !Theme.still; triggered => { root.nudge = true; } }
+    Timer { interval: 220ms; running: root.nudge; triggered => { root.nudge = false; } }
+}
+
+component Dots inherits HorizontalLayout {
+    in property <[int]> steps;
+    in property <int> at;
+    alignment: center;
+    spacing: 6px;
+    for s in root.steps: Rectangle {
+        width: s == root.at ? 20px : 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: s <= root.at ? Theme.ink : Theme.chosen;
+        animate width { duration: Theme.move; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        animate background { duration: Theme.move; }
+    }
+}
+
+export component Setup inherits Rectangle {
+    in-out property <int> step; // 0 hello, 1 microphone, 2 permissions (Mac), 3 voice model, 4 shortcut, 5 done
+    in-out property <bool> leaving;
+    property <int> at: root.leaving ? 9 : root.step;
+    property <bool> begun;
+    property <bool> middle: root.step > 0 && root.step < 5;
+    property <string> key: Api.get("/pushToTalk", Api.rev);
+    property <bool> missed;
+    // Whether this step has what it needs. You can always go on without it.
+    property <bool> enough: root.step == 1 ? Api.microphone-allowed : root.step == 2 ? Api.typing-allowed : root.step == 3 ? Api.voice-ready || Api.voice-progress >= 0 : true;
+    property <bool> listening: root.at == 1 && Api.microphone-allowed;
+    // From the voice model step on, so it's warm by the time you try it; again on the next step in case you chose another.
+    property <int> warm: (root.at == 3 || root.at == 4) && Api.voice-ready ? root.at : 0;
+
+    function next() {
+        if root.leaving { return; }
+        if root.step == 5 { root.finish(); } else { root.step = root.step == 1 && !Api.mac ? 3 : root.step + 1; }
+    }
+    function back() { root.step = root.step == 3 && !Api.mac ? 1 : root.step - 1; }
+    function finish() { root.leaving = true; }
+
+    init => { Api.check-permissions(); keys.focus(); }
+    changed listening => { Api.listen(root.listening); }
+    changed warm => { if root.warm > 0 { Api.warm-up(); } }
+    changed step => { keys.focus(); }
+    property <string> phase: Api.phase;
+    changed phase => { root.missed = root.phase == "" && Api.tried == ""; }
+    Timer { interval: 700ms; running: !root.begun; triggered => { root.begun = true; } }
+    Timer { interval: 1s; running: true; triggered => { Api.check-permissions(); } }
+    // The words have gone and the card is on its way to being the recorder: the rest of the window can come.
+    Timer { interval: 330ms; running: root.leaving; triggered => { Api.open-page("home"); Api.set("/onboarded", "true"); self.running = false; } }
+
+    clip: true;
+    border-radius: 34px;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return && !e.repeat { root.next(); return accept; }
+            return reject;
+        }
+    }
+
+    hello := Step {
+        index: 0; at: root.at; width: root.width;
+        padding-top: 52px;
+        Part { away: hello.away; HorizontalLayout { alignment: center; Mark { } } }
+        Rectangle { height: 30px; }
+        Part { away: hello.away; begun: root.begun; Title { say: "Welcome to Murmur"; } }
+        Rectangle { height: 8px; }
+        Part { away: hello.away; order: 1; begun: root.begun; About { say: "Speak, and your words are typed for you in any app."; font-size: 14px; } }
+    }
+
+    mic := Step {
+        index: 1; at: root.at; width: root.width;
+        padding-top: 30px;
+        Part { away: mic.away; Rectangle { height: 104px; if mic.away == 0: Visual { width: 460px; height: 104px; } } }
+        Rectangle { height: 20px; }
+        Part { away: mic.away; Title { say: !Api.microphone-allowed ? "Let Murmur hear you" : Api.heard ? "Loud and clear" : "Say hello"; } }
+        Rectangle { height: 8px; }
+        Part {
+            away: mic.away; order: 1;
+            About {
+                say: !Api.microphone-allowed ? (Api.mac ? "Your Mac asks you once. Nothing is kept unless you're dictating." : "Windows has the microphone turned off for apps. Turn it on, then come back.")
+                    : Api.heard ? "That's the right microphone. You can change it later in Settings."
+                    : "The picture follows your voice. If it stays still, try another microphone.";
+            }
+        }
+        Rectangle { height: 14px; }
+        Part {
+            away: mic.away; order: 2;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 4px;
+                if !Api.microphone-allowed: Btn { text: Api.mac ? "Allow the microphone" : "Open Windows Settings"; primary: true; clicked => { Api.allow("microphone"); } }
+                if Api.microphone-allowed: VerticalLayout { alignment: center; Icon { commands: Icons.mic; size: 15px; colour: Theme.soft; } }
+                if Api.microphone-allowed: Pick {
+                    name: "Microphone";
+                    hint: "Same as the system";
+                    options: Api.microphones;
+                    value: Api.get("/microphone", Api.rev);
+                    picked(id) => { Api.set("/microphone", id); Api.listen(true); }
+                }
+            }
+        }
+    }
+
+    allow := Step {
+        index: 2; at: root.at; width: root.width;
+        padding-top: 34px;
+        Part { away: allow.away; Title { say: Api.typing-allowed && Api.calls-allowed ? "All allowed" : "Let it type for you"; } }
+        Rectangle { height: 8px; }
+        Part { away: allow.away; order: 1; About { say: "You turn these on in System Settings. Murmur notices when you have."; } }
+        Rectangle { height: 8px; }
+        Part { away: allow.away; order: 2; Group { VerticalLayout { PermissionRows { setting-up: true; } } } }
+    }
+
+    voice := Step {
+        index: 3; at: root.at; width: root.width;
+        padding-top: 30px;
+        Part { away: voice.away; Title { say: Api.voice-progress >= 0 ? "On its way" : Api.voice-ready ? "Ready to listen" : "Choose how it listens"; } }
+        Rectangle { height: 8px; }
+        Part {
+            away: voice.away; order: 1;
+            About {
+                say: Api.voice-progress >= 0 ? "It carries on downloading while you do the rest."
+                    : Api.mac ? "The first two run on your Mac, and your voice never leaves it." : "The first two run on your PC, and your voice never leaves it.";
+                height: 20px;
+            }
+        }
+        Rectangle { height: 12px; }
+        Part {
+            away: voice.away; order: 2;
+            Group { VerticalLayout {
+                for m in Api.models: VerticalLayout { if m.job == "voice": ModelLine { model: m; setting-up: true; } }
+                DeepgramLine { setting-up: true; }
+            } }
+        }
+    }
+
+    try := Step {
+        index: 4; at: root.at; width: root.width;
+        padding-top: 36px;
+        Part {
+            away: try.away;
+            HorizontalLayout {
+                alignment: center;
+                Cap {
+                    text: root.key == "" ? "Off" : Api.pretty(root.key);
+                    here: try.away == 0;
+                    down: Api.phase == "listening";
+                    waiting: Api.voice-ready && root.key != "" && Api.phase == "" && Api.tried == "";
+                    hold(down) => { if Api.voice-ready || !down { Api.hold(down); } }
+                }
+            }
+        }
+        Rectangle { height: 24px; }
+        Part {
+            away: try.away;
+            Title { say: Api.phase == "listening" ? "Listening…" : Api.phase == "thinking" ? "Writing it down…" : Api.tried != "" ? "That's all there is to it" : root.key == "" ? "Choose a key to hold" : "Hold it, speak, let go"; }
+        }
+        Rectangle { height: 14px; }
+        Part {
+            away: try.away; order: 1;
+            Rectangle {
+                height: 86px;
+                border-radius: 14px;
+                background: Theme.group;
+                accessible-role: text;
+                accessible-label: Api.tried;
+                if Api.tried == "": Text {
+                    width: parent.width - 32px;
+                    text: !Api.voice-ready ? (Api.voice-progress >= 0 ? "You can try it once the voice model is here: " + Math.round(Api.voice-progress * 100) + "%" : "You can try it once you have a voice model. Go back to choose one.")
+                        : Api.mac && !Api.typing-allowed ? "The real key works once you allow Accessibility. Until then, hold this one with the mouse."
+                        : root.missed ? "I didn't catch that. Hold the key a little longer while you speak." : "Your words will appear here.";
+                    color: Theme.soft;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                if Api.tried != "": Text {
+                    width: parent.width - 32px;
+                    height: parent.height - 16px;
+                    text: Api.tried;
+                    color: Theme.ink;
+                    font-size: 16px;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle { height: 12px; }
+        Part {
+            away: try.away; order: 2;
+            HorizontalLayout { alignment: center; Text { text: "The key to hold"; color: Theme.soft; font-size: 13px; vertical-alignment: center; } HoldPick { } }
+        }
+    }
+
+    done := Step {
+        index: 5; at: root.at; width: root.width;
+        padding-top: 124px; // under the recorder's picture, which stays when the rest goes
+        Part { away: done.away; Title { say: "You're ready"; } }
+        Rectangle { height: 8px; }
+        Part {
+            away: done.away; order: 1;
+            About { say: (root.key == "" ? "Murmur waits " : "Hold " + Api.pretty(root.key) + " in any app and speak. Murmur waits ") + (Api.mac ? "in your menu bar." : "next to the clock."); height: 20px; }
+        }
+        Rectangle { height: 16px; }
+        Part { away: done.away; order: 2; Group { VerticalLayout { ToggleRow { title: "Open at login"; about: "So it's always there when you want to speak."; path: "/launchAtLogin"; } } } }
+    }
+
+    // The buttons stay put while the steps go by, so you can go as fast as you like.
+    Rectangle {
+        y: parent.height - 62px;
+        height: 62px;
+        opacity: root.leaving || !root.begun ? 0 : 1;
+        animate opacity { duration: !root.leaving ? 340ms : Theme.still ? 0ms : 140ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+        Link {
+            x: 28px;
+            y: (parent.height - self.height) / 2 - 4px;
+            text: root.step == 0 ? "Skip setup" : "Back";
+            clicked => { if root.step == 0 { root.finish(); } else { root.back(); } }
+        }
+        Dots {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 - 4px;
+            width: 120px;
+            height: 6px;
+            steps: Api.mac ? [1, 2, 3, 4] : [1, 3, 4];
+            at: root.step;
+            opacity: root.middle ? 1 : 0;
+            animate opacity { duration: 200ms; }
+        }
+        go := Btn {
+            property <float> centred: root.middle ? 0 : 1;
+            animate centred { duration: Theme.still ? 0ms : 460ms; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+            width: self.min-width + 12px;
+            height: 34px;
+            border-radius: 17px;
+            x: (parent.width - self.width) / 2 * self.centred + (parent.width - self.width - 24px) * (1 - self.centred);
+            y: (parent.height - self.height) / 2 - 4px;
+            primary: root.enough;
+            text: root.step == 0 ? "Get started" : root.step == 5 ? "Start using Murmur" : root.enough ? "Continue" : "Skip for now";
+            animate width { duration: Theme.move; easing: cubic-bezier(0.23, 1, 0.32, 1); }
+            clicked => { root.next(); }
+        }
+    }
+}

@@ -5,12 +5,14 @@ mod float;
 mod home;
 mod main_window;
 mod settings;
+mod setup;
 mod visualizer;
 
 pub use main_window::{history_changed, live_lines_changed, meetings_changed, open, settings_changed};
+pub use setup::wrote;
 
 use crate::dictation::{self, Phase};
-use slint::winit_030::winit;
+use slint::{winit_030::winit, ComponentHandle};
 use std::cell::RefCell;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -155,6 +157,13 @@ fn native(w: &winit::window::Window) -> Option<*mut std::ffi::c_void> {
 pub fn phase_changed(p: Phase) {
     on_ui(move |a| {
         a.tray.set_dictating(p == Phase::Recording);
+        if let Some(w) = &a.main {
+            let api = w.global::<Api>();
+            if p == Phase::Recording {
+                api.set_tried("".into());
+            }
+            api.set_phase(match p { Phase::Idle => "", Phase::Recording => "listening", _ => "thinking" }.into());
+        }
         if p == Phase::Idle || !crate::prefs::get().show_recorder {
             float::hide_recorder(a);
         } else {

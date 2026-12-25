@@ -1,7 +1,7 @@
 //! The main window. It's made when you open it and thrown away when you close it, so an idle Murmur only
 //! keeps the tray icon and the recorder.
 
-use super::{home, on_ui, settings, theme, Answer, Api, App, Block, Choice, Entry, Line, MainWindow, Meeting, ModeRow, ModelRow, Pair, Theme};
+use super::{home, on_ui, settings, setup, theme, Answer, Api, App, Block, Choice, Entry, Line, MainWindow, Meeting, ModeRow, ModelRow, Pair, Theme};
 use crate::audio::{cues, files};
 use crate::data::{History, Mode, Preset, RecordingMeta, Replacement, SettingsFile, Snippet, Store};
 use crate::engine::{self, deepgram, models};
@@ -21,11 +21,11 @@ static KEYS: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
 
 const LANGUAGES: [&str; 23] = ["en", "ar", "da", "de", "el", "es", "fr", "he", "hi", "id", "it", "ja", "ko", "nl", "pl", "pt", "ru", "sv", "tr", "uk", "ur", "vi", "zh"];
 
-fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+pub(super) fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
 
-fn choice(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Choice {
+pub(super) fn choice(id: impl Into<SharedString>, label: impl Into<SharedString>) -> Choice {
     Choice { id: id.into(), label: label.into() }
 }
 
@@ -91,6 +91,7 @@ fn title_bar(w: &MainWindow) {
 
 fn close(a: &mut App) {
     hotkeys::stop_capture();
+    setup::listen(false);
     a.main = None;
     a.clock.stop();
     *settings::MODE.lock().unwrap() = None;
@@ -408,6 +409,10 @@ fn about(m: &Mode) -> &'static str {
 pub fn settings_changed() {
     std::thread::spawn(|| {
         let p = prefs::get();
+        if !p.onboarded {
+            // A voice model that's here already counts as chosen.
+            models::ALL.iter().filter(|m| m.kind == models::Kind::Voice && m.is_installed()).for_each(|m| use_if_nothing_works(m.id));
+        }
         let (words, all) = (Store::settings(), Store::modes());
         let modes: Vec<ModeRow> = all.iter().filter(|m| !m.is_meeting()).map(|m| ModeRow { key: m.key.as_str().into(), name: m.name.as_str().into(), about: about(m).into(), active: m.key == p.active_mode_key }).collect();
         let open = settings::MODE.lock().unwrap().clone().unwrap_or_default();
@@ -421,6 +426,8 @@ pub fn settings_changed() {
             size: if m.size > 1_000_000_000 { format!("{:.1} GB", m.size as f64 / 1e9) } else { format!("{} MB", m.size / 1_000_000) }.into(),
             installed: m.is_installed(), borrowed: m.is_borrowed(), progress: models::progress(m).unwrap_or(-1.0),
         }).collect();
+        let voice_ready = engine::missing(&Store::active_mode().voice_model_id).is_none();
+        let downloading = rows.iter().filter(|r| r.job == "voice").map(|r| r.progress).fold(-1.0, f32::max);
         let templates = store::templates();
         let styles: Vec<Pair> = templates.iter().filter(|t| store::is_yours(t)).map(|t| Pair { id: t.key.as_str().into(), first: t.name.as_str().into(), second: t.prompt.as_str().into() }).collect();
         let templates: Vec<Choice> = templates.into_iter().map(|t| choice(t.key, t.name)).collect();
@@ -436,6 +443,8 @@ pub fn settings_changed() {
             api.set_voices(model(voices));
             api.set_installed(rows.iter().filter(|m| m.installed).count() as i32);
             api.set_models(model(rows));
+            api.set_voice_ready(voice_ready);
+            api.set_voice_progress(downloading);
             api.set_templates(model(templates));
             api.set_own_templates(model(styles));
             api.set_vocabulary(model(words.vocabulary.iter().map(Into::into).collect()));
@@ -738,6 +747,9 @@ fn connect(api: &Api) {
         settings_changed();
     });
 
+    api.on_listen(setup::listen);
+    api.on_hold(setup::hold);
+    api.on_warm_up(|| drop(std::thread::spawn(dictation::warm_up)));
     api.on_allow(|what| platform::request(match what.as_str() {
         "microphone" => Permission::Microphone,
         "typing" => Permission::Accessibility,
