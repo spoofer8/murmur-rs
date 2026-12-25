@@ -41,7 +41,7 @@ pub struct Prefs {
     pub auto_update: bool,
     /// Free idle local models after this long; 0 keeps them loaded.
     pub unload_after_seconds: u32,
-    /// Windows: unload models while a full-screen game is in front.
+    /// Windows: unload the models while a game is running.
     pub game_mode: bool,
     pub meetings: MeetingPrefs,
 }

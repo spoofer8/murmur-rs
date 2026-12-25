@@ -327,7 +327,11 @@ export component ModelsPage inherits Column {
             title: "Free models when idle"; about: "They load again while you speak."; path: "/unloadAfterSeconds";
             options: [{ id: "60", label: "After 1 minute" }, { id: "300", label: "After 5 minutes" }, { id: "1800", label: "After 30 minutes" }, { id: "0", label: "Never" }];
         }
-        if !Api.mac: ToggleRow { title: "Free them while a game is full screen"; path: "/gameMode"; }
+        if !Api.mac: ToggleRow {
+            title: "Game mode"; path: "/gameMode";
+            about: Api.game == "" ? "Frees the models while a game is running. If you dictate, only the voice model loads, then goes again."
+                : "On now: " + Api.game + " is running, so the models are out of its way.";
+        }
     }
 }
 

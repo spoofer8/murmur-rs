@@ -124,7 +124,7 @@ pub fn complete(system: &str, user: &str, max_tokens: usize) -> Result<String, S
 // MARK: live text
 
 pub fn live_available(language: &str) -> bool {
-    language == "en" && crate::prefs::get().live_text && NEMOTRON.is_installed()
+    language == "en" && crate::prefs::get().live_text && NEMOTRON.is_installed() && game().is_none()
 }
 
 pub fn live_begin() -> Result<(), String> {
@@ -152,7 +152,14 @@ pub fn unload_all() {
     }
 }
 
-/// Windows: frees the models soon after a full-screen game comes to the front.
+static GAME: Mutex<Option<String>> = Mutex::new(None);
+
+/// The game that's running, when game mode is on. Only what a dictation can't do without gets loaded during one.
+pub fn game() -> Option<String> {
+    GAME.lock().unwrap().clone()
+}
+
+/// Windows: frees the models while a game is running.
 pub fn make_room_for_games() {
     if cfg!(not(windows)) {
         return;
@@ -161,9 +168,15 @@ pub fn make_room_for_games() {
         let mut seen = 0;
         loop {
             std::thread::sleep(Duration::from_secs(5));
-            // A dictation in the last five seconds may still need them.
+            let now = if crate::prefs::get().game_mode { crate::platform::running_game() } else { None };
+            let before = std::mem::replace(&mut *GAME.lock().unwrap(), now.clone());
+            if now != before {
+                log::info!("game mode: {}", now.as_deref().unwrap_or("off"));
+                crate::ui::game_changed();
+            }
+            // A dictation that's going on, or was in the last five seconds, may still need them.
             let uses = USES.load(Ordering::Relaxed);
-            if uses == seen && crate::platform::in_game() {
+            if now.is_some() && uses == seen && crate::dictation::phase() == crate::dictation::Phase::Idle {
                 unload_all();
             }
             seen = uses;

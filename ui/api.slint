@@ -130,6 +130,7 @@ export global Api {
     callback allow(what: string);
     callback check-permissions();
     callback open-data-folder();
+    in property <string> game; // the one that's running, when game mode is on
     in property <string> version;
     in property <string> update-status;
     in property <bool> update-ready; // downloaded, and waiting for a restart

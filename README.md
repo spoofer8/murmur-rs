@@ -35,7 +35,7 @@ Murmur RS updates itself. It downloads a new version in the background, checks i
 **Coming from the original Murmur?** The first launch copies your modes, vocabulary, history and meetings. The original's files are only read, never changed, and both apps can stay installed.
 
 > [!NOTE]
-> Murmur RS needs **an Apple silicon Mac with macOS 14.4 or later**, or **Windows 11 x64**. It has been tested on a Mac. The Windows installer is only checked automatically on GitHub so far, not on a real PC.
+> Murmur RS needs **an Apple silicon Mac with macOS 14.4 or later**, or **Windows 11 x64**. It has been tested on a Mac and on a Windows 11 PC with an NVIDIA graphics card. Meetings have not been tried on Windows yet.
 
 ## Controls
 
@@ -72,6 +72,8 @@ Tell people before you record them.
 | **Nova 3** | Voice, in Deepgram's cloud, with your own key | None |
 
 You only need one voice model. The rest are optional. Each download is checked against a pinned SHA-256 checksum.
+
+**Game mode**, on Windows, frees every model as soon as a game is running. A game that Windows or Steam knows counts even in a window or minimised; any other counts while it fills the screen. You can still dictate: only the voice model loads, and it goes again a few seconds after you finish. Tidying and live words wait until you stop playing. It is on by default; the switch is at the bottom of **Models**.
 
 ## Audio and privacy
 
@@ -112,7 +114,7 @@ Run the tests with `cargo test`. The ones marked ignored need the downloaded mod
 <details>
 <summary>How it stays light</summary>
 
-The window is drawn natively with [Slint](https://slint.dev), with no browser inside. The speech and language models run in helper processes that start when you speak and quit after five idle minutes, which hands all their memory back. They can also step aside while a game is full screen. On the Mac it was built on, Murmur RS uses about 17 MB while it waits in the menu bar and about 68 MB with its window open. The models need far more than that while they are working.
+The window is drawn natively with [Slint](https://slint.dev), with no browser inside. The speech and language models run in helper processes that start when you speak and quit after five idle minutes, which hands all their memory back. On Windows they also make room as soon as a game starts. On the Mac it was built on, Murmur RS uses about 17 MB while it waits in the menu bar and about 68 MB with its window open. The models need far more than that while they are working.
 
 </details>
 

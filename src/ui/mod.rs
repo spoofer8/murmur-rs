@@ -97,8 +97,10 @@ fn glassy(a: winit::window::WindowAttributes) -> winit::window::WindowAttributes
 
 #[cfg(windows)]
 fn glassy(a: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
-    use winit::platform::windows::{BackdropType, WindowAttributesExtWindows};
-    a.with_transparent(true).with_system_backdrop(BackdropType::TransientWindow)
+    use winit::platform::windows::{BackdropType, IconExtWindows, WindowAttributesExtWindows};
+    // Number 1 in packaging/windows/app.rc. The taskbar wants a bigger one than the title bar.
+    let icon = |size: u32| winit::window::Icon::from_resource(1, Some((size, size).into())).ok();
+    a.with_transparent(true).with_system_backdrop(BackdropType::TransientWindow).with_window_icon(icon(32)).with_taskbar_icon(icon(64))
 }
 
 /// The app icon's two arches, the back one fainter.
@@ -181,6 +183,10 @@ pub fn live_text(text: &str) {
 /// Quits, from any thread.
 pub fn quit() {
     on_ui(|_| drop(slint::quit_event_loop()));
+}
+
+pub fn game_changed() {
+    main_window::pages(main_window::show_game);
 }
 
 pub fn updates_changed() {

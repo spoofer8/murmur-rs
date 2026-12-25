@@ -16,7 +16,7 @@ use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, EnumC
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows::Win32::System::JobObjects::*;
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
-use windows::Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ};
+use windows::Win32::System::Registry::{RegCloseKey, RegDeleteKeyValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject, INFINITE, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OPENFILENAMEW};
@@ -112,15 +112,90 @@ const NOT_GAMES: [&str; 14] = [
     "lockapp.exe", "searchhost.exe",
 ];
 
-/// Whether a full-screen game is in front: exclusive full screen, or a borderless window covering its monitor.
-/// Models stay out of its graphics memory.
-pub fn in_game() -> bool {
-    let hwnd = unsafe { GetForegroundWindow() };
-    if !crate::prefs::get().game_mode || hwnd == unsafe { GetShellWindow() } || is_desktop(hwnd) {
-        return false;
+/// The game that's running, if any: one Windows or Steam knows, even in a window or minimised, or else whatever
+/// fills the screen in front.
+pub fn running_game() -> Option<String> {
+    let running = processes();
+    let steam = || running.iter().any(|p| p.2.eq_ignore_ascii_case("steam.exe")).then(|| steam_game(w!(r"Software\Valve\Steam\Apps")))?;
+    known_game_among(&running, &known_games(), exe_path).or_else(steam).or_else(full_screen_game)
+}
+
+/// Every program Windows has noticed is a game, as full paths. It adds a game the first time you play it.
+fn known_games() -> Vec<String> {
+    let mut out = vec![];
+    each_subkey(w!(r"System\GameConfigStore\Children"), |list, name| out.extend(reg_text(list, name, w!("MatchedExeFullPath"))));
+    out
+}
+
+/// Wallpaper Engine is on Steam and runs all day.
+const NOT_STEAM_GAMES: [&str; 1] = ["431960"];
+
+/// What Steam says is running. Windows' list misses games whose anti-cheat hides them, such as EA SPORTS FC.
+/// Only true while Steam is open: a crash can leave its notes behind.
+fn steam_game(apps: PCWSTR) -> Option<String> {
+    let mut found = None;
+    each_subkey(apps, |list, app| {
+        let id = unsafe { app.to_string() }.unwrap_or_default();
+        let (mut on, mut size) = (0u32, 4u32);
+        let to = Some(&mut on as *mut u32 as *mut c_void);
+        let read = unsafe { RegGetValueW(list, app, w!("Running"), RRF_RT_REG_DWORD, None, to, Some(&mut size)) };
+        if read.is_ok() && on != 0 && !NOT_STEAM_GAMES.contains(&id.as_str()) {
+            found = Some(reg_text(list, app, w!("Name")).map_or("A Steam game".into(), |n| n.replace(['™', '®'], "")));
+        }
+    });
+    found
+}
+
+fn each_subkey(path: PCWSTR, mut f: impl FnMut(HKEY, PCWSTR)) {
+    unsafe {
+        let mut list = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_READ, &mut list).is_err() {
+            return;
+        }
+        let mut name = [0u16; 256];
+        for i in 0.. {
+            let mut len = name.len() as u32;
+            if RegEnumKeyExW(list, i, Some(PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None).is_err() {
+                break;
+            }
+            f(list, PCWSTR(name.as_ptr()));
+        }
+        let _ = RegCloseKey(list);
     }
+}
+
+fn reg_text(key: HKEY, subkey: PCWSTR, value: PCWSTR) -> Option<String> {
+    let mut text = [0u16; 1024];
+    let mut size = std::mem::size_of_val(&text) as u32;
+    let to = Some(text.as_mut_ptr() as *mut c_void);
+    unsafe { RegGetValueW(key, subkey, value, RRF_RT_REG_SZ, None, to, Some(&mut size)) }.is_ok()
+        .then(|| String::from_utf16_lossy(&text[..(size as usize / 2).saturating_sub(1)]))
+}
+
+/// Compares names first, so only a likely game is opened to see its path: Minecraft is `javaw.exe`, and so is much
+/// else. A game whose anti-cheat hides its path goes by its name.
+fn known_game_among(running: &[(u32, u32, String)], games: &[String], path_of: impl Fn(u32) -> Option<String>) -> Option<String> {
+    running.iter().find_map(|(pid, _, exe)| {
+        let mut same_name = games.iter().filter(|g| g.rsplit('\\').next().is_some_and(|n| n.eq_ignore_ascii_case(exe))).peekable();
+        same_name.peek()?;
+        if NOT_GAMES.contains(&exe.to_lowercase().as_str()) {
+            return None;
+        }
+        let path = path_of(*pid);
+        let it_is = path.is_none_or(|p| same_name.any(|g| g.to_lowercase() == p.to_lowercase()));
+        it_is.then(|| exe.trim_end_matches(".exe").trim_end_matches("-Win64-Shipping").to_string())
+    })
+}
+
+/// Exclusive full screen, or a borderless window covering its monitor.
+fn full_screen_game() -> Option<String> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd == unsafe { GetShellWindow() } || is_desktop(hwnd) {
+        return None;
+    }
+    let app = app_for(hwnd).filter(|a| !NOT_GAMES.contains(&a.id.as_str()))?;
     let exclusive = unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
-    app_for(hwnd).is_some_and(|a| !NOT_GAMES.contains(&a.id.as_str())) && (exclusive || covers_monitor(hwnd))
+    (exclusive || covers_monitor(hwnd)).then_some(app.name)
 }
 
 fn is_desktop(hwnd: HWND) -> bool {
@@ -779,7 +854,7 @@ pub fn call_signals() -> Vec<(String, u32)> {
     if pids.is_empty() {
         return vec![];
     }
-    let parents = parents();
+    let parents = processes();
     pids.into_iter().filter_map(|mut pid| {
         // New Teams and WhatsApp run inside Edge WebView; the app is the process that started it.
         let mut name = exe_name(pid)?;
@@ -794,15 +869,16 @@ pub fn call_signals() -> Vec<(String, u32)> {
     }).collect()
 }
 
-/// (process, the one that started it) for everything running.
-fn parents() -> Vec<(u32, u32)> {
+/// (process, the one that started it, its program's name) for everything running.
+fn processes() -> Vec<(u32, u32, String)> {
     let mut out = vec![];
     unsafe {
         let Ok(all) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
         let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut more = Process32FirstW(all, &mut e).is_ok();
         while more {
-            out.push((e.th32ProcessID, e.th32ParentProcessID));
+            let len = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+            out.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..len])));
             more = Process32NextW(all, &mut e).is_ok();
         }
         let _ = CloseHandle(all);
@@ -863,4 +939,60 @@ fn microphone_allowed() -> bool {
     };
     !denied(w!(r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"))
         && !denied(w!(r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_game_is_known_by_its_whole_path() {
+        let running = |exe: &str| vec![(1, 0, "System".to_string()), (7, 1, exe.to_string())];
+        let games = [r"C:\Games\RL\RocketLeague.exe", r"C:\MC\bin\javaw.exe", r"C:\Web\chrome.exe", r"C:\F\Fort-Win64-Shipping.exe"].map(String::from);
+        let at = |path: &'static str| move |pid| (pid == 7).then(|| path.to_string());
+        let found = |exe, path| known_game_among(&running(exe), &games, at(path));
+        assert_eq!(found("RocketLeague.exe", r"c:\games\rl\rocketleague.exe").as_deref(), Some("RocketLeague"));
+        assert_eq!(found("Fort-Win64-Shipping.exe", r"C:\F\Fort-Win64-Shipping.exe").as_deref(), Some("Fort"));
+        // Another Java program, a browser that once ran a game, and something that isn't a game at all.
+        assert_eq!(found("javaw.exe", r"C:\Work\javaw.exe"), None);
+        assert_eq!(found("chrome.exe", r"C:\Web\chrome.exe"), None);
+        assert_eq!(found("notepad.exe", r"C:\Windows\notepad.exe"), None);
+        // Anti-cheat can hide where a game is.
+        assert_eq!(known_game_among(&running("RocketLeague.exe"), &games, |_| None).as_deref(), Some("RocketLeague"));
+    }
+
+    #[test]
+    fn a_steam_game_goes_by_its_running_flag() {
+        let key = format!(r"Software\Murmur RS test {}", std::process::id());
+        let reg = |args: &[&str]| assert!(std::process::Command::new("reg").args(args).output().unwrap().status.success());
+        let set = |app: &str, value, kind, data| reg(&["add", &format!(r"HKCU\{key}\{app}"), "/v", value, "/t", kind, "/d", data, "/f"]);
+        let look = || steam_game(PCWSTR(HSTRING::from(&key).as_ptr()));
+        set("10", "Name", "REG_SZ", "Football 27");
+        set("10", "Running", "REG_DWORD", "0");
+        set("431960", "Running", "REG_DWORD", "1");
+        let before = look();
+        set("10", "Running", "REG_DWORD", "1");
+        let during = look();
+        reg(&["delete", &format!(r"HKCU\{key}"), "/f"]);
+        assert_eq!((before, during.as_deref(), look()), (None, Some("Football 27"), None));
+    }
+
+    /// A real program, started and stopped, in a window that isn't full screen.
+    #[test]
+    fn notices_a_game_start_and_stop() {
+        let exe = std::env::temp_dir().join(format!("murmur-game-{}.exe", std::process::id()));
+        std::fs::copy(r"C:\Windows\System32\PING.EXE", &exe).unwrap();
+        let games = [exe.to_string_lossy().to_string()];
+        let look = || known_game_among(&processes(), &games, exe_path);
+        assert_eq!(look(), None);
+        let mut game = std::process::Command::new(&exe).args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let started = look();
+        game.kill().unwrap();
+        game.wait().unwrap();
+        assert!(started.is_some_and(|n| n.starts_with("murmur-game-")));
+        assert_eq!(look(), None);
+        let _ = std::fs::remove_file(exe);
+        let t = std::time::Instant::now();
+        println!("{} games known to Windows; running now: {:?}; a look takes {:?}", known_games().len(), running_game(), t.elapsed());
+    }
 }

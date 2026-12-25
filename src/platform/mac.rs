@@ -602,9 +602,9 @@ impl Drop for Leash {
     }
 }
 
-/// Full-screen games only matter on Windows, where they compete for graphics memory.
-pub fn in_game() -> bool {
-    false
+/// Game mode is only for Windows, where games and models compete for graphics memory.
+pub fn running_game() -> Option<String> {
+    None
 }
 
 pub fn set_launch_at_login(on: bool) {

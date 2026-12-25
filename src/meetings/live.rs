@@ -25,7 +25,8 @@ pub fn follow(r: &Record) {
         while super::recording().is_some_and(|n| n.id == id) {
             std::thread::sleep(Duration::from_secs(2));
             // Looked at each time, so it can be switched on in the middle of a meeting.
-            if !prefs::get().meetings.live_transcript || !models::PARAKEET.is_installed() {
+            // During a game it waits, and catches up afterwards.
+            if !prefs::get().meetings.live_transcript || !models::PARAKEET.is_installed() || engine::game().is_some() {
                 continue;
             }
             for (file, who, done) in &mut sides {

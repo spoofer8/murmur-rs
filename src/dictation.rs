@@ -111,7 +111,7 @@ pub fn start(mode_key: Option<String>, editing: Option<String>) {
     hotkeys::set_recording(true);
     let system = if editing.is_some() {
         Some(prompts::edit_selection("", "", &mode.language).0)
-    } else if platform::in_game() {
+    } else if engine::game().is_some() {
         None
     } else {
         let ctx = prompts::Context { app_name: app.name.clone(), app_exe: app.id.clone(), ..Default::default() };
@@ -368,7 +368,7 @@ fn recognise(samples: &[f32], mode: &Mode, ctx: &prompts::Context, meta: &mut Re
         return Ok(());
     }
     let (mut result, placeholders) = extras::protect_snippets(&heard, &settings.snippets);
-    if let Some(system) = prompts::build(mode, &settings.vocabulary, ctx, chrono::Local::now()).filter(|_| models::TINY_AYA.is_installed() && !platform::in_game()) {
+    if let Some(system) = prompts::build(mode, &settings.vocabulary, ctx, chrono::Local::now()).filter(|_| models::TINY_AYA.is_installed() && engine::game().is_none()) {
         set_phase(Phase::Processing);
         let t = Instant::now();
         match engine::complete(&system, &prompts::user_turn(&result), result.chars().count().max(256)) {

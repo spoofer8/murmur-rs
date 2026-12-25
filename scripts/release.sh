@@ -14,6 +14,7 @@ tag="v$version" dmg=dist/Murmur-RS-mac.dmg identity="${SIGN_IDENTITY:-Developer 
 git fetch -q --tags origin
 git merge-base --is-ancestor origin/main HEAD || stop "GitHub has changes you don't. Pull first."
 ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || stop "$tag exists already. Raise the version in Cargo.toml."
+grep -q "\"FileVersion\", \"$version\"" packaging/windows/app.rc || stop "Put $version in packaging/windows/app.rc as well."
 
 cargo test --locked
 TIMESTAMP=--timestamp scripts/bundle-mac.sh

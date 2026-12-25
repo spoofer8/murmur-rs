@@ -37,6 +37,10 @@ pub(super) fn pages(f: impl FnOnce(Api) + Send + 'static) {
     });
 }
 
+pub(super) fn show_game(api: Api) {
+    api.set_game(engine::game().unwrap_or_default().into());
+}
+
 pub(super) fn show_updates(api: Api) {
     let (text, ready) = updates::status();
     api.set_update_status(text.into());
@@ -508,6 +512,7 @@ fn create() -> Result<MainWindow, slint::PlatformError> {
     api.set_mac(cfg!(target_os = "macos"));
     api.set_version(updates::VERSION.into());
     show_updates(w.global::<Api>());
+    show_game(w.global::<Api>());
     api.on_check_for_update(|| drop(std::thread::spawn(updates::check)));
     api.on_restart_to_update(|| drop(std::thread::spawn(updates::restart)));
     api.set_glass(platform::has_glass());
