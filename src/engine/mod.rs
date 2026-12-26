@@ -159,6 +159,13 @@ pub fn game() -> Option<String> {
     GAME.lock().unwrap().clone()
 }
 
+/// The voice model for a dictation that starts now. A game can switch it to the cloud's, for that dictation only:
+/// your mode keeps its own model, so the next one after the game is back to normal.
+pub fn voice_model_now(usual: &str) -> String {
+    let cloud = game().is_some() && crate::prefs::get().cloud_in_games && missing(deepgram::MODEL_ID).is_none();
+    if cloud { deepgram::MODEL_ID } else { usual }.into()
+}
+
 /// Windows: frees the models while a game is running.
 pub fn make_room_for_games() {
     if cfg!(not(windows)) {

@@ -332,6 +332,11 @@ export component ModelsPage inherits Column {
             about: Api.game == "" ? "Frees the models while a game is running. If you dictate, only the voice model loads, then goes again."
                 : "On now: " + Api.game + " is running, so the models are out of its way.";
         }
+        if !Api.mac && Api.get("/gameMode", Api.rev) == "true": ToggleRow {
+            title: "Use the cloud during games"; path: "/cloudInGames";
+            about: !root.connected ? "Needs your Deepgram key. Add it to Nova 3 on this page."
+                : "Nova 3 listens while you play, so no voice model loads. Your own model is back when the game closes.";
+        }
     }
 }
 

@@ -43,6 +43,8 @@ pub struct Prefs {
     pub unload_after_seconds: u32,
     /// Windows: unload the models while a game is running.
     pub game_mode: bool,
+    /// Windows: dictate with Deepgram during a game, so no voice model has to load. Off unless you ask: it sends your voice out.
+    pub cloud_in_games: bool,
     pub meetings: MeetingPrefs,
 }
 
@@ -120,6 +122,7 @@ impl Default for Prefs {
             auto_update: true,
             unload_after_seconds: 300,
             game_mode: true,
+            cloud_in_games: false,
             meetings: MeetingPrefs::default(),
         }
     }
@@ -169,5 +172,14 @@ pub fn update(f: impl FnOnce(&mut Prefs)) {
     let _ = std::fs::create_dir_all(app_dir());
     if let Err(e) = crate::data::write_json(&app_dir().join("prefs.json"), &*p) {
         log::error!("couldn't save preferences: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_update_never_sends_your_voice_out_by_itself() {
+        let old: super::Prefs = serde_json::from_str(r#"{"gameMode":true}"#).unwrap();
+        assert!(old.game_mode && !old.cloud_in_games);
     }
 }

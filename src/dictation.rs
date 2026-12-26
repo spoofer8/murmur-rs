@@ -94,7 +94,8 @@ pub fn start(mode_key: Option<String>, editing: Option<String>) {
         return;
     }
     let app = platform::foreground_app().unwrap_or_default();
-    let mode = mode_key.and_then(|k| Store::modes().into_iter().find(|m| m.key == k)).unwrap_or_else(|| Store::mode_for_app(Some(&app.id)));
+    let mut mode = mode_key.and_then(|k| Store::modes().into_iter().find(|m| m.key == k)).unwrap_or_else(|| Store::mode_for_app(Some(&app.id)));
+    mode.voice_model_id = engine::voice_model_now(&mode.voice_model_id);
     if let Some(problem) = engine::missing(&mode.voice_model_id) {
         audio::cues::play(Cue::Error);
         return ui::toast_open("Can't dictate yet", &problem, "models");
@@ -159,7 +160,8 @@ fn instructions(mode: &Mode, app: &platform::App) -> Option<String> {
 
 /// Loads the models before your first try, which would otherwise wait for them.
 pub fn warm_up() {
-    let mode = Store::active_mode();
+    let mut mode = Store::active_mode();
+    mode.voice_model_id = engine::voice_model_now(&mode.voice_model_id);
     if engine::missing(&mode.voice_model_id).is_none() {
         engine::prepare(mode.voice_model_id.clone(), instructions(&mode, &Default::default()));
         // On a new PC the graphics driver prepares itself during a model's first runs, a different part for short

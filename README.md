@@ -75,6 +75,8 @@ You only need one voice model. The rest are optional. Each download is checked a
 
 **Game mode**, on Windows, frees every model as soon as a game is running. A game that Windows or Steam knows counts even in a window or minimised; any other counts while it fills the screen. You can still dictate: only the voice model loads, and it goes again a few seconds after you finish. Tidying and live words wait until you stop playing. It is on by default; the switch is at the bottom of **Models**.
 
+To keep even the voice model out of a game, turn on **Use the cloud during games** below it. Dictation then goes to Nova 3 with your Deepgram key while a game is running, and back to your own model when it closes. It is off by default, because your recordings go to Deepgram.
+
 ## Audio and privacy
 
 With the downloaded models, your voice and text stay on your computer. There is no account and no analytics. Models come from Hugging Face when you install them, and the app asks GitHub for new versions a few times a day. Only the features below send your voice or words anywhere, and each is off until you set it up:
